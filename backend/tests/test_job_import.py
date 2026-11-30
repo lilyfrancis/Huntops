@@ -1,0 +1,162 @@
+"""Loading a batch of listings from a spreadsheet.
+
+Nineteen Nigerian jobs against nine thousand from the global boards is not a
+filtering problem, and no filter fixes it. The mailboxes are a trickle by
+construction — one model call per email, a few listings in each, arriving on
+the boards' schedule. This is how a market gets stocked today.
+"""
+
+import io
+import uuid
+
+import pytest
+
+from app.models.enums import ExperienceLevel, JobStatus, JobType, UserRole
+from app.models.job import Job
+from app.models.user import User
+from app.services import job_import
+from tests.conftest import register_user
+
+CSV = (
+    "Job Title,Company,Link,Location,Salary\n"
+    "Backend Engineer,Paystack,https://jobberman.test/1,\"Lagos, Nigeria\",\"₦600000 - ₦900000 a month\"\n"
+    "Sales Lead,Flutterwave,https://jobberman.test/2,\"Abuja, Nigeria\",\n"
+)
+
+
+def _admin_headers(client):
+    from app.db.base import SessionLocal
+
+    data = register_user(client, email=f"admin-{uuid.uuid4()}@example.com")
+    session = SessionLocal()
+    try:
+        session.get(User, uuid.UUID(data["user"]["id"])).role = UserRole.admin
+        session.commit()
+    finally:
+        session.close()
+    token = client.post("/api/auth/login",
+                        json={"email": data["user"]["email"], "password": "StrongPass1"}).json()
+    return {"Authorization": f"Bearer {token['access_token']}"}
+
+
+# ---------- reading the file ----------
+
+def test_a_spreadsheet_header_does_not_have_to_be_exact():
+    """"Job Title" and "Link" are what an export actually produces. Refusing
+    them sends somebody back to reformat a file that was readable."""
+    rows = job_import.parse_csv(CSV.encode())
+
+    assert len(rows) == 2
+    assert rows[0]["title"] == "Backend Engineer"
+    assert rows[0]["url"] == "https://jobberman.test/1"
+    assert rows[0]["company"] == "Paystack"
+
+
+def test_a_file_missing_a_required_column_says_which():
+    with pytest.raises(job_import.ImportError_) as e:
+        job_import.parse_csv(b"Company,Location\nPaystack,Lagos\n")
+
+    assert "title" in str(e.value) and "url" in str(e.value)
+
+
+def test_a_file_with_no_header_is_refused():
+    with pytest.raises(job_import.ImportError_):
+        job_import.parse_csv(b"")
+
+
+def test_a_spreadsheet_saved_by_excel_still_reads():
+    """Excel writes a byte-order mark, which turns the first column name
+    into something that matches nothing."""
+    rows = job_import.parse_csv(b"\xef\xbb\xbftitle,url\nBackend Engineer,https://x.test/1\n")
+
+    assert rows[0]["title"] == "Backend Engineer"
+
+
+# ---------- what lands in the pool ----------
+
+def test_imported_jobs_get_the_same_treatment_as_every_other_source(db_session):
+    """Not a second kind of job with its own rules: the same salary parsing,
+    lane inference and geography the eligibility filter reads."""
+    summary = job_import.import_rows(db_session, job_import.parse_csv(CSV.encode()),
+                                     default_market="Nigeria")
+
+    assert summary["created"] == 2
+    job = db_session.query(Job).filter(Job.title == "Backend Engineer").one()
+    assert job.source == "import"
+    assert job.status == JobStatus.active
+    assert job.market == "Nigeria"
+    # Parsed, annualised and in the right currency — so a salary filter works
+    # on these the day they land.
+    assert job.salary_currency == "NGN"
+    assert job.salary_annual_min == 7_200_000
+    # Geography derived, so a Nigerian user's eligibility filter admits it.
+    assert job.restricted_to == "Nigeria"
+
+
+def test_the_same_listing_twice_is_inserted_once(db_session):
+    rows = job_import.parse_csv(CSV.encode())
+    job_import.import_rows(db_session, rows)
+    summary = job_import.import_rows(db_session, rows)
+
+    assert summary["created"] == 0
+    assert summary["duplicates"] == 2
+
+
+def test_a_duplicate_inside_one_file_is_caught_too(db_session):
+    raw = b"title,url\nA,https://x.test/1\nB,https://x.test/1\n"
+    summary = job_import.import_rows(db_session, job_import.parse_csv(raw))
+
+    assert summary["created"] == 1
+    assert summary["duplicates"] == 1
+
+
+def test_a_bad_row_is_reported_with_its_line_number(db_session):
+    """Not dropped. "Imported 340 of 500" with no detail leaves somebody
+    diffing two spreadsheets by hand."""
+    raw = b"title,url\nGood Role,https://x.test/1\n,https://x.test/2\nNo URL,\nBad URL,not-a-url\n"
+    summary = job_import.import_rows(db_session, job_import.parse_csv(raw))
+
+    assert summary["created"] == 1
+    assert summary["rejected"] == 3
+    assert {r["row"] for r in summary["rejected_rows"]} == {3, 4, 5}
+    assert any("not a URL" in r["reason"] for r in summary["rejected_rows"])
+
+
+def test_an_imported_listing_is_locked_like_any_other_external_one(db_session):
+    """It has a real URL somebody could use to apply around us, so it is
+    behind the same unlock as every other external listing."""
+    from app.services import visibility
+
+    job_import.import_rows(db_session, job_import.parse_csv(CSV.encode()))
+    job = db_session.query(Job).filter(Job.title == "Backend Engineer").one()
+    seeker = User(email=f"{uuid.uuid4()}@example.com", password_hash="x",
+                  full_name="Amara Obi", role=UserRole.job_seeker)
+
+    assert visibility.is_locked(job, seeker, set()) is True
+
+
+# ---------- through the API ----------
+
+def test_an_admin_can_upload_a_file(client):
+    headers = _admin_headers(client)
+
+    resp = client.post(
+        "/api/admin/jobs/import", headers=headers,
+        files={"file": ("jobs.csv", io.BytesIO(CSV.encode()), "text/csv")},
+        data={"market": "Nigeria"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["created"] == 2
+
+
+def test_an_unusable_file_is_a_bad_request_not_a_crash(client):
+    headers = _admin_headers(client)
+
+    resp = client.post(
+        "/api/admin/jobs/import", headers=headers,
+        files={"file": ("jobs.csv", io.BytesIO(b"nope,nothing\n1,2\n"), "text/csv")},
+    )
+
+    assert resp.status_code == 400
+    assert "title" in resp.json()["detail"]

@@ -593,3 +593,13 @@ export interface SupplyBreakdown {
   eligibility: { restricted: number; remote_unrestricted: number; no_geography: number };
   mailboxes: { configured: number; active: number };
 }
+
+/* A batch load from a spreadsheet. Rejected rows carry their line number:
+   "imported 340 of 500" with no detail leaves somebody diffing two
+   spreadsheets by hand. */
+export interface JobImportResult {
+  created: number;
+  duplicates: number;
+  rejected: number;
+  rejected_rows: { row: number; reason: string }[];
+}

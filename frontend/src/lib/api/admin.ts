@@ -14,6 +14,7 @@ import type {
   JobLane,
   MailboxSyncResult,
   MailboxTestResult,
+  JobImportResult,
   SupplyBreakdown,
   User,
 } from "../types";
@@ -71,6 +72,12 @@ export const adminApi = {
   emailSyncRuns: () => api.get<EmailSyncRun[]>("/api/admin/email-sync-runs"),
   analytics: () => api.get<AdminAnalytics>("/api/admin/analytics"),
   supply: () => api.get<SupplyBreakdown>("/api/admin/supply"),
+  importJobs: (file: File, market?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (market) form.append("market", market);
+    return api.post<JobImportResult>("/api/admin/jobs/import", form);
+  },
 
   mailboxes: () => api.get<AlertMailbox[]>("/api/admin/mailboxes"),
   upsertMailbox: (payload: MailboxUpsertPayload) => api.put<AlertMailbox>("/api/admin/mailboxes", payload),

@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
@@ -33,7 +33,7 @@ from app.schemas.mailbox import (
     MailboxUpsert,
 )
 from app.schemas.user import UserOut
-from app.services import alert_mailboxes, concierge, ghost_detection, integration_checks
+from app.services import alert_mailboxes, concierge, ghost_detection, integration_checks, job_import
 from app.services.imap_client import ImapError
 from app.services.aggregation import ingest_all
 
@@ -183,6 +183,39 @@ def get_analytics(db: Session = Depends(get_db)) -> dict:
             "pro_subs": pro_count, "elite_subs": elite_count,
         },
     }
+
+
+@router.post("/jobs/import")
+async def import_jobs(
+    file: UploadFile = File(...),
+    market: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Load a batch of listings from a CSV.
+
+    The alert mailboxes are a trickle — one model call per email, a few
+    listings in each, arriving on the boards' schedule rather than ours — and
+    no amount of filtering turns nineteen Nigerian jobs into a market. This
+    is how real listings go in today while a fetcher for each board is
+    built.
+
+    Needs a title and a URL per row; company, location, salary, description,
+    market, lane and remote are used when present. Rows go through the same
+    normalisation as every other source, so an imported job behaves exactly
+    like one from a board API rather than being a second kind of job nobody
+    remembers the rules for.
+    """
+    raw = await file.read()
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    if len(raw) > max_bytes:
+        raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
+
+    try:
+        rows = job_import.parse_csv(raw)
+    except job_import.ImportError_ as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return job_import.import_rows(db, rows, default_market=(market or None))
 
 
 @router.get("/supply")

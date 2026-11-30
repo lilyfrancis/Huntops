@@ -1,14 +1,104 @@
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
-import { Ghost, Mail, PlayCircle, Radar, TriangleAlert } from "lucide-react";
+import { Ghost, Mail, PlayCircle, Radar, TriangleAlert, Upload } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { PageSpinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/ui/empty-state";
 import { adminApi } from "@/lib/api";
+
+/** Load a batch of listings from a spreadsheet.
+ *
+ * The mailboxes are a trickle by construction: one model call per email, a
+ * few listings in each, arriving on the boards' schedule rather than ours.
+ * That is a supplement, not a way to stock a market from empty — and no
+ * filter turns nineteen jobs into a market.
+ */
+function ImportJobs() {
+  const queryClient = useQueryClient();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [market, setMarket] = useState("");
+
+  const importMutation = useMutation({
+    mutationFn: ({ file, market }: { file: File; market: string }) =>
+      adminApi.importJobs(file, market || undefined),
+    onSuccess: (result) => {
+      toast.success(
+        `${result.created} added, ${result.duplicates} already here` +
+          (result.rejected ? `, ${result.rejected} rejected` : "")
+      );
+      queryClient.invalidateQueries({ queryKey: ["admin", "supply"] });
+      if (fileRef.current) fileRef.current.value = "";
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Import failed"),
+  });
+
+  const result = importMutation.data;
+
+  return (
+    <Card className="p-4">
+      <p className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-ink">
+        <Upload className="h-3.5 w-3.5" /> Import listings from a CSV
+      </p>
+      <p className="mb-3 text-xs text-ink-faint">
+        One row per job. Needs a <code className="font-mono">title</code> and a{" "}
+        <code className="font-mono">url</code>; <code className="font-mono">company</code>,{" "}
+        <code className="font-mono">location</code>, <code className="font-mono">salary</code>,{" "}
+        <code className="font-mono">description</code> and <code className="font-mono">remote</code>{" "}
+        are used when present. Imported jobs are parsed and locked exactly like any other
+        external listing.
+      </p>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".csv,text/csv"
+          aria-label="CSV of job listings"
+          className="min-w-0 flex-1 text-sm text-ink-muted file:mr-3 file:rounded-lg file:border file:border-border-strong file:bg-surface-2 file:px-3 file:py-1.5 file:text-sm file:text-ink"
+        />
+        <Input
+          aria-label="Market for rows that do not name one"
+          placeholder="Market (e.g. Nigeria)"
+          value={market}
+          onChange={(e) => setMarket(e.target.value)}
+          className="w-48"
+        />
+        <Button
+          size="sm"
+          disabled={importMutation.isPending}
+          onClick={() => {
+            const file = fileRef.current?.files?.[0];
+            if (!file) {
+              toast.error("Choose a CSV first");
+              return;
+            }
+            importMutation.mutate({ file, market });
+          }}
+        >
+          {importMutation.isPending ? "Importing…" : "Import"}
+        </Button>
+      </div>
+
+      {/* Rejected rows carry their line number. A bare count leaves somebody
+          diffing two spreadsheets by hand to find out which rows failed. */}
+      {!!result?.rejected_rows?.length && (
+        <ul className="mt-3 space-y-1 border-t border-border pt-3">
+          {result.rejected_rows.map((row) => (
+            <li key={row.row} className="font-mono text-xs text-danger">
+              row {row.row}: {row.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
 
 export function OpsHealthPage() {
   const queryClient = useQueryClient();
@@ -108,6 +198,10 @@ export function OpsHealthPage() {
               </span>
             </p>
           )}
+
+          <div className="mt-4">
+            <ImportJobs />
+          </div>
 
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <Card className="p-4">
