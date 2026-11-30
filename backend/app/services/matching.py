@@ -116,7 +116,7 @@ def score_jobs(resume: Resume, jobs: list[Job], home_market: str | None) -> list
     return results
 
 
-def unscored_for(db: Session, user: User, query, limit: int) -> list[Job]:
+def unscored_for(db: Session, user: User, query, limit: int, *, ai_only: bool = False) -> list[Job]:
     """The newest jobs from `query` that this user has no score for yet.
 
     Scoring used to take the newest N from the feed and send all of them. A
@@ -127,14 +127,14 @@ def unscored_for(db: Session, user: User, query, limit: int) -> list[Job]:
     that actually arrived.
     """
     return (
-        _unscored_query(db, user, query)
+        _unscored_query(db, user, query, ai_only=ai_only)
         .order_by(desc(Job.created_at))
         .limit(limit)
         .all()
     )
 
 
-def _unscored_query(db: Session, user: User, query):
+def _unscored_query(db: Session, user: User, query, *, ai_only: bool = False):
     """`query`, minus every job this user already has a score for.
 
     Excluded in SQL rather than by walking a page of results. The walk took
@@ -147,11 +147,13 @@ def _unscored_query(db: Session, user: User, query):
     otherwise inline thousands of ids into every query, and NOT IN against a
     nullable column has the wrong semantics if a null ever appears.
     """
-    scored = (
-        db.query(JobMatch.id)
-        .filter(JobMatch.user_id == user.id, JobMatch.job_id == Job.id)
-        .exists()
-    )
+    conditions = [JobMatch.user_id == user.id, JobMatch.job_id == Job.id]
+    if ai_only:
+        # A heuristic score counts as unscored to the model, so the rows it
+        # has never read are the ones it picks up when credit returns — and
+        # the ones it has read are never paid for twice.
+        conditions.append(JobMatch.scored_by == "ai")
+    scored = db.query(JobMatch.id).filter(*conditions).exists()
     return query.filter(~scored)
 
 
@@ -166,7 +168,12 @@ def count_unscored(db: Session, user: User, query) -> int:
 
 
 def persist_matches(
-    db: Session, user: User, scored: list[tuple[Job, JobFitScore, bool]], min_score: float = MIN_SCORE_THRESHOLD
+    db: Session,
+    user: User,
+    scored: list[tuple[Job, JobFitScore, bool]],
+    min_score: float = MIN_SCORE_THRESHOLD,
+    *,
+    scored_by: str = "ai",
 ) -> list[tuple[JobMatch, Job]]:
     """Record every score, and return the ones that cleared the threshold.
 
@@ -194,6 +201,7 @@ def persist_matches(
         match.geo_score = score.location_score
         match.geo_boost_applied = geo_boost_applied
         match.reason = score.reason
+        match.scored_by = scored_by
         if score.overall_score >= min_score:
             persisted.append((match, job))
 

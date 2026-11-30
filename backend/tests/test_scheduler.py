@@ -3,6 +3,7 @@ from unittest.mock import patch
 from app.models.enums import ExperienceLevel, JobStatus, JobType, UserRole
 from app.models.job import Job
 from app.models.resume import Resume
+from app.models.enums import SubscriptionTier
 from app.models.user import User
 from app.schemas.ai import JobFitScore
 from app.services import scheduler
@@ -59,7 +60,10 @@ def test_daily_email_sync_stays_quiet_when_every_mailbox_is_healthy(mock_alert):
 
 
 def test_daily_digest_scores_persists_and_sends(db_session):
-    user = User(email="digest-user@example.com", password_hash="x", full_name="X", role=UserRole.job_seeker)
+    # Paying: the morning run scores a free account locally, for nothing,
+    # so a test about model scoring has to be a paying one.
+    user = User(email="digest-user@example.com", password_hash="x", full_name="X",
+                role=UserRole.job_seeker, subscription_tier=SubscriptionTier.pro)
     db_session.add(user)
     db_session.flush()
     db_session.add(Resume(user_id=user.id, raw_text="dummy", parsed_skills=["Python"]))
@@ -91,7 +95,10 @@ def test_daily_digest_scores_persists_and_sends(db_session):
 def test_daily_digest_skips_user_on_ai_failure_without_crashing(db_session):
     from app.services.ai_client import AIResponseError
 
-    user = User(email="digest-fail@example.com", password_hash="x", full_name="X", role=UserRole.job_seeker)
+    # Paying: the morning run scores a free account locally, for nothing,
+    # so a test about model scoring has to be a paying one.
+    user = User(email="digest-fail@example.com", password_hash="x", full_name="X",
+                role=UserRole.job_seeker, subscription_tier=SubscriptionTier.pro)
     db_session.add(user)
     db_session.flush()
     db_session.add(Resume(user_id=user.id, raw_text="dummy", parsed_skills=["Python"]))

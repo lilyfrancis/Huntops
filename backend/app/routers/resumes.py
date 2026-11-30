@@ -13,7 +13,7 @@ import uuid as uuid_mod
 from app.models.resume import Resume
 from app.models.user import User
 from app.schemas.resume import ResumeOut, ResumeUpdate
-from app.services import resume_selection
+from app.services import entitlements, resume_selection
 from app.services import resumes as resumes_service
 from app.services.ai_client import AIResponseError
 from app.services.resume_files import UnsupportedFileError, extract_text
@@ -63,11 +63,16 @@ async def upload_resume(
     # into a dead end — and the parts of the product that earn the money to
     # buy that credit (browsing, unlocking, applying) never needed the parse
     # at all. So the file is kept regardless and read later.
+    # Reading the CV with the model is a paid feature, and nothing here
+    # needs it: the local scorer works from the raw text, so a free account
+    # gets a full ranking without a single provider call. Left pending, and
+    # read properly the moment they pay.
     parsed = None
-    try:
-        parsed = resumes_service.parse_resume(resume_text)
-    except AIResponseError as e:
-        logger.warning("Résumé parsing unavailable, storing unparsed: %s", e)
+    if entitlements.has_paid(db, current_user):
+        try:
+            parsed = resumes_service.parse_resume(resume_text)
+        except AIResponseError as e:
+            logger.warning("Résumé parsing unavailable, storing unparsed: %s", e)
 
     # Uploading adds a CV. It used to replace the only one, which is the
     # wrong default now that a person can keep one per career track —

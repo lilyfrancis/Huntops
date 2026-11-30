@@ -22,10 +22,34 @@ def _upload(client, headers, content=b"A" * 200, filename="resume.txt", **data):
     )
 
 
+def _make_paying(user_id: str) -> None:
+    """Mark an account as subscribed, in its own session.
+
+    The model is a paid feature now: a free account is scored from its CV
+    locally and makes no provider call at all, so a test that patches
+    score_jobs and asserts it ran has to be a paying one.
+    """
+    import uuid as _uuid
+
+    from app.db.base import SessionLocal
+    from app.models.enums import SubscriptionTier
+    from app.models.user import User
+
+    session = SessionLocal()
+    try:
+        session.get(User, _uuid.UUID(user_id)).subscription_tier = SubscriptionTier.pro
+        session.commit()
+    finally:
+        session.close()
+
+
 @patch("app.routers.resumes.resumes_service.parse_resume", return_value=FAKE_PARSED)
 def test_upload_resume_parses_and_stores(mock_parse, client):
     data = register_user(client, email="seeker@example.com")
     headers = auth_headers(data["access_token"])
+    # Reading a CV with the model is a paid feature; a free account stores
+    # the file unparsed and is scored from its raw text instead.
+    _make_paying(data["user"]["id"])
 
     resp = _upload(client, headers)
     assert resp.status_code == 201, resp.text
@@ -142,6 +166,7 @@ def test_a_re_upload_does_not_keep_the_old_reading(mock_parse, client):
     )
     data = register_user(client, email="reupload@example.com")
     headers = auth_headers(data["access_token"])
+    _make_paying(data["user"]["id"])
     first = _upload(client, headers).json()
     assert first["parsed_skills"] == ["Python"]
 

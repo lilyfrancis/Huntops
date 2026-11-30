@@ -30,6 +30,27 @@ def _make_job(**overrides) -> Job:
     return Job(**defaults)
 
 
+def _make_paying(user_id: str) -> None:
+    """Mark an account as subscribed, in its own session.
+
+    The model is a paid feature now: a free account is scored from its CV
+    locally and makes no provider call at all, so a test that patches
+    score_jobs and asserts it ran has to be a paying one.
+    """
+    import uuid as _uuid
+
+    from app.db.base import SessionLocal
+    from app.models.enums import SubscriptionTier
+    from app.models.user import User
+
+    session = SessionLocal()
+    try:
+        session.get(User, _uuid.UUID(user_id)).subscription_tier = SubscriptionTier.pro
+        session.commit()
+    finally:
+        session.close()
+
+
 def test_score_jobs_applies_geo_boost_when_remote_and_unrestricted(db_session):
     user_id = "00000000-0000-0000-0000-000000000001"
     resume = _make_resume(user_id)
@@ -141,6 +162,9 @@ def test_match_jobs_endpoint_filters_below_threshold_and_persists(mock_score_job
 
     data = register_user(client, email="matcher@example.com")
     headers = auth_headers(data["access_token"])
+    # Paying: the model only runs for accounts that have paid, so a free
+    # one is scored locally and never reaches the patched call below.
+    _make_paying(data["user"]["id"])
 
     client.post(
         "/api/resumes/upload", headers=headers,

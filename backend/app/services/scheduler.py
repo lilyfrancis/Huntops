@@ -8,6 +8,8 @@ from app.core.config import get_settings
 from app.db.base import SessionLocal
 from app.services import (
     autopilot,
+    entitlements,
+    local_matching,
     concierge,
     digest,
     ghost_detection,
@@ -151,22 +153,41 @@ def _run_daily_digest() -> None:
             # Only what this user has never been scored against. A job sits in
             # the newest-forty window for days, so the old query paid to score
             # — and to reject — the same jobs every morning.
+            # ai_only for a paying account: a row scored locally while they
+            # were free has still never been read by the model, so paying
+            # upgrades it — and the rows the model already read are not paid
+            # for twice.
+            paid = entitlements.has_paid(db, user)
             candidate_jobs = matching.unscored_for(
-                db, user, preferences.feed_query(db, prefs), settings.MAX_MATCH_CANDIDATES
+                db, user, preferences.feed_query(db, prefs),
+                settings.MAX_MATCH_CANDIDATES, ai_only=paid,
             )
             if not candidate_jobs:
                 # Nothing new today. The digest still goes out from what was
                 # already scored, so a quiet supply day is not a silent one.
                 candidate_jobs = []
 
+            # The leak that compounded worst. This ran for every account with
+            # a CV, every morning, for ever — so one free signup that never
+            # paid anything cost forty model scores a day until the account
+            # was deleted, and the bill grew with sign-ups rather than with
+            # revenue. A free account is scored locally instead: still a real
+            # ranking from their own CV, still a digest, no provider call.
             try:
                 # Grouped by the CV each job calls for. One CV is one group
                 # and one call, exactly as before; a user who keeps an
                 # engineering CV and a sales CV gets two, which is the trade
                 # they made by uploading two.
                 for resume, group in resume_selection.group_by_resume(db, user, candidate_jobs):
-                    scored = matching.score_jobs(resume, group, user.home_market)
-                    matching.persist_matches(db, user, scored)
+                    if paid:
+                        scored = matching.score_jobs(resume, group, user.home_market)
+                        matching.persist_matches(db, user, scored, scored_by="ai")
+                    else:
+                        scored = local_matching.score_jobs(
+                            resume, group,
+                            eligibility=prefs.eligibility, home_market=user.home_market,
+                        )
+                        matching.persist_matches(db, user, scored, scored_by="heuristic")
                 db.commit()
             except AIResponseError as e:
                 logger.warning("Digest scoring failed for user=%s: %s", user.id, e)

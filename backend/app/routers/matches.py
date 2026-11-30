@@ -15,7 +15,14 @@ from app.models.application import Application
 from app.models.user import User
 from app.schemas.job import JobOut, job_out_for
 from app.schemas.job_match import JobMatchOut, MatchRunOut
-from app.services import matching, preferences, resume_selection, unlocking
+from app.services import (
+    entitlements,
+    local_matching,
+    matching,
+    preferences,
+    resume_selection,
+    unlocking,
+)
 from app.services.ai_client import AIResponseError
 from app.services.ghost_detection import GHOST_THRESHOLD
 
@@ -50,9 +57,13 @@ def match_jobs(
     # scored must not trigger a scoring pass — it would spend credit to
     # produce a list the user has already been shown, and burn the 20/hour
     # limit on navigation.
+    # ai_only: a job already scored by term overlap is still unread by the
+    # model, so credit coming back upgrades exactly those and pays nothing
+    # for the ones it has already read.
     jobs = (
         matching.unscored_for(
-            db, current_user, preferences.feed_query(db, prefs), settings.MAX_MATCH_CANDIDATES
+            db, current_user, preferences.feed_query(db, prefs),
+            settings.MAX_MATCH_CANDIDATES, ai_only=True,
         )
         if skip == 0
         else []
@@ -63,18 +74,42 @@ def match_jobs(
     # raise, so a provider outage — or an account out of credit — emptied a
     # page that was full of matches already paid for, and told the user to
     # try again rather than letting them read what was there.
+    # A free account never reaches the provider. Its jobs are scored from
+    # its own CV, locally, for nothing — which is a real ranking, not a
+    # sample, and is what somebody sees on the day they sign up. Paying
+    # turns the model on, and the model then upgrades exactly the rows it
+    # has not read.
     scoring_error = None
-    if jobs:
+    if jobs and not entitlements.has_paid(db, current_user):
+        for resume, group in resume_selection.group_by_resume(db, current_user, jobs):
+            scored = local_matching.score_jobs(
+                resume, group, eligibility=prefs.eligibility, home_market=current_user.home_market
+            )
+            matching.persist_matches(db, current_user, scored, scored_by="heuristic")
+        db.commit()
+    elif jobs:
         try:
             for resume, group in resume_selection.group_by_resume(db, current_user, jobs):
                 scored = matching.score_jobs(resume, group, current_user.home_market)
-                matching.persist_matches(db, current_user, scored)
+                matching.persist_matches(db, current_user, scored, scored_by="ai")
             db.commit()
         except AIResponseError as e:
+            # Fall back to scoring the CV here rather than showing nothing.
+            # Term overlap knows less than reading does and scores flatter,
+            # but it is computed from this user's own CV against these
+            # listings — so the ranking is real, the reason text is checkable,
+            # and the page is useful on the day somebody signs up. Marked
+            # heuristic, so the model upgrades exactly these later.
             db.rollback()
-            logger.warning("Scoring unavailable for user=%s: %s", current_user.id, e)
+            logger.warning("Model scoring unavailable for user=%s, scoring locally: %s", current_user.id, e)
             scoring_error = str(e)
-            jobs = []
+            for resume, group in resume_selection.group_by_resume(db, current_user, jobs):
+                scored = local_matching.score_jobs(
+                    resume, group,
+                    eligibility=prefs.eligibility, home_market=current_user.home_market,
+                )
+                matching.persist_matches(db, current_user, scored, scored_by="heuristic")
+            db.commit()
 
     # Everything this user has, not only what was scored a moment ago. Now
     # that a job is scored once and remembered, a quiet day scores nothing —

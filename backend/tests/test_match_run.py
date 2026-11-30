@@ -6,6 +6,7 @@ autopilot; and every failure mode rendered identically to an honest empty
 result.
 """
 
+import uuid
 from unittest.mock import patch
 
 import pytest
@@ -13,6 +14,7 @@ import pytest
 from app.models.enums import ExperienceLevel, JobLane, JobStatus, JobType, UserRole
 from app.models.job import Job
 from app.models.resume import Resume
+from app.models.enums import SubscriptionTier
 from app.models.user import User
 from app.models.user_preference import UserPreference
 from app.schemas.ai import JobFitScore
@@ -23,6 +25,10 @@ from tests.conftest import auth_headers, register_user
 def _seeker(client, db_session, email="matcher@example.com", **prefs):
     register_user(client, email=email)
     user = db_session.query(User).filter(User.email == email).one()
+    # Paying, because the model only runs for accounts that have paid —
+    # a free one is scored locally and would never reach the patched
+    # score_jobs these tests assert on.
+    user.subscription_tier = SubscriptionTier.pro
     db_session.add(Resume(user_id=user.id, raw_text="x", parsed_skills=["Python"], experience_years=5))
     if prefs:
         # Registration already creates the row; this updates it rather than
@@ -143,8 +149,12 @@ def test_a_failed_run_still_returns_what_was_already_scored(client, db_session):
     with patch("app.services.matching.score_jobs", side_effect=AIResponseError("out of credit")):
         body = client.get("/api/ai/match-jobs", headers=headers).json()
 
-    assert len(body["matches"]) == 1
+    # The score already paid for is still here.
+    assert job.id in {uuid.UUID(m["job"]["id"]) for m in body["matches"]}
     assert body["scoring_error"] is not None
+    # And the job the model could not read was scored from the CV's own
+    # words rather than left out, so the page is useful on an empty balance.
+    assert len(body["matches"]) == 2
 
 
 def test_a_user_with_no_preferences_still_sees_everything(client, db_session):
