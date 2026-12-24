@@ -2,7 +2,7 @@ import logging
 
 from app.core.config import get_settings
 from app.schemas.ai import ExtractedJobPosting, validate_or_raise
-from app.services import ai_client
+from app.services import ai_client, email_parsing
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -57,7 +57,39 @@ MAX_EXTRACTED_JOBS = 40
 TOKENS_PER_EXTRACTED_JOB = 110
 
 
-def extract_jobs_from_email(email_text: str) -> list[ExtractedJobPosting]:
+def extract_jobs_from_email(
+    email_text: str, *, raw_body: str | None = None, sender: str = ""
+) -> list[ExtractedJobPosting]:
+    """Every posting in one alert email.
+
+    The markup is read first and for nothing. These are generated emails:
+    each listing is an anchor matching that board's job-URL shape, with the
+    title as its text — a parsing problem with a right answer, not a
+    judgement call. The model was being paid daily to re-derive a fixed
+    template, and still returned nothing on messages this reads fine.
+
+    The model is the fallback for a template nothing recognises yet, and it
+    is off unless EMAIL_EXTRACTION_USE_AI says otherwise.
+    """
+    postings = email_parsing.extract(raw_body or email_text)
+    if postings:
+        logger.info("Alert read without a model call: %d posting(s) from %s",
+                    len(postings), sender or "an alert email")
+        return postings
+
+    if not settings.EMAIL_EXTRACTION_USE_AI:
+        # Named, so a board whose template is not recognised shows up as a
+        # sender to add a pattern for rather than as a silent nothing.
+        logger.info(
+            "No postings found in alert from %s and the model fallback is off "
+            "(EMAIL_EXTRACTION_USE_AI)", sender or "an unknown sender",
+        )
+        return []
+
+    return _extract_with_model(email_text)
+
+
+def _extract_with_model(email_text: str) -> list[ExtractedJobPosting]:
     # Trimmed before it is sent, not after. The whole body used to go, and the
     # part past the listings is footer and legal text that costs input tokens
     # on every email forever. Logged when it bites, so a genuinely longer

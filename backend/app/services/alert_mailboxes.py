@@ -249,7 +249,12 @@ def sync_mailbox(db: Session, mailbox: AlertMailbox) -> dict:
             recognised += 1
 
             try:
-                postings = extract_jobs_from_email(clean_text)
+                # The raw markup, not the stripped text: the deterministic
+                # parser reads the anchors, and stripping the HTML throws
+                # away the very thing that identifies a listing.
+                postings = extract_jobs_from_email(
+                    clean_text, raw_body=message.body, sender=message.sender,
+                )
             except AIResponseError as e:
                 # One unparseable email must not abandon the rest of the mailbox.
                 logger.warning("Extraction failed for a message in %s: %s", mailbox.email_address, e)

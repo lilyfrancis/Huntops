@@ -141,6 +141,16 @@ class Settings(BaseSettings):
     # 25-role digests these senders produce. Raise it if a real alert turns
     # out to be longer; the log line from a truncated email says which.
     MAX_EXTRACTION_CHARS: int = 14000
+    # Whether to fall back to the model for an alert email the deterministic
+    # parser could not read.
+    #
+    # Off, because this was the last thing in the product costing money on a
+    # schedule — one call per email, every morning, whether or not anybody
+    # had signed up — and these emails are generated from a template, which
+    # a regex reads for nothing and the same way every time. Turn it on to
+    # catch a board whose template nothing here recognises yet; the logs name
+    # the sender each time the parser comes back empty.
+    EMAIL_EXTRACTION_USE_AI: bool = False
 
     # Stop scoring for an account that has not signed in for this long. They
     # are not reading the digest, and every morning spends real money telling

@@ -73,7 +73,13 @@ def test_every_call_logs_what_it_spent_and_on_what(caplog):
 
 def test_a_long_alert_email_is_trimmed_before_it_is_sent(monkeypatch):
     """The whole body used to go, every time. A stripped LinkedIn digest runs
-    to tens of thousands of characters, nearly all of it footer."""
+    to tens of thousands of characters, nearly all of it footer.
+
+    The model is now the fallback for a template the parser cannot read, and
+    off by default — so this turns it on to cover the path it guards. The
+    trimming still matters there: that fallback is the expensive one.
+    """
+    monkeypatch.setattr(settings, "EMAIL_EXTRACTION_USE_AI", True)
     monkeypatch.setattr(settings, "MAX_EXTRACTION_CHARS", 500)
     sent = {}
 
@@ -88,6 +94,7 @@ def test_a_long_alert_email_is_trimmed_before_it_is_sent(monkeypatch):
 
 
 def test_a_short_email_is_sent_whole(monkeypatch):
+    monkeypatch.setattr(settings, "EMAIL_EXTRACTION_USE_AI", True)
     monkeypatch.setattr(settings, "MAX_EXTRACTION_CHARS", 14_000)
     sent = {}
 
@@ -96,9 +103,12 @@ def test_a_short_email_is_sent_whole(monkeypatch):
         return []
 
     monkeypatch.setattr(email_extraction.ai_client, "complete_json", fake_complete)
-    email_extraction.extract_jobs_from_email("Head of Growth at Paystack, Lagos")
+    # Deliberately in no shape the deterministic parser recognises — no job
+    # links and no "Title at Company" line — because anything it can read
+    # never reaches the model at all, which is the point of it.
+    email_extraction.extract_jobs_from_email("Weekly roundup from a board we do not parse yet.")
 
-    assert "Head of Growth at Paystack" in sent["prompt"]
+    assert "Weekly roundup" in sent["prompt"]
 
 
 # ---------- 3. never paying for the same job twice ----------

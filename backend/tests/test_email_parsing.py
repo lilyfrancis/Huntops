@@ -1,0 +1,177 @@
+"""Reading alert emails without paying for it.
+
+This was the last thing in the product costing money on a schedule: one
+model call per alert email, every morning, whether or not anybody had signed
+up. Scoring and CV parsing are behind payment now, so it was the entire
+remaining recurring bill.
+
+A model was also the wrong tool. These emails are generated from a template
+— each listing is an anchor matching that board's job-URL shape, with the
+title as its text — which is a parsing problem with a right answer. The
+model was being paid daily to re-derive a fixed template, and still returned
+nothing on messages this reads fine.
+"""
+
+from app.schemas.ai import ExtractedJobPosting
+from app.services import email_parsing
+
+LINKEDIN = """<html><body>
+<a href="https://www.linkedin.com/comm/jobs/view/3912345678/?trk=eml-jobs&trackingId=aB9%3D">
+  Senior Backend Engineer</a>
+<div>Paystack · Lagos, Nigeria</div>
+<a href="https://www.linkedin.com/comm/jobs/view/3912999111/?trk=eml-jobs&trackingId=zZ1">
+  Growth Marketer</a>
+<div>Flutterwave · Abuja, Nigeria · ₦600,000 - ₦900,000 a month</div>
+<a href="https://www.linkedin.com/jobs/search/?keywords=backend">See all 42 jobs</a>
+<a href="https://www.linkedin.com/comm/unsubscribe?x=1">Unsubscribe</a>
+</body></html>"""
+
+
+def test_every_listing_is_read_and_nothing_else_is():
+    """The footer, the "see all jobs" button and the unsubscribe link all sit
+    on the same domain. Matching the job-URL shape rather than the domain is
+    what keeps them out."""
+    postings = email_parsing.extract(LINKEDIN)
+
+    assert [p.title for p in postings] == ["Senior Backend Engineer", "Growth Marketer"]
+
+
+def test_the_company_and_location_come_off_the_line_under_the_link():
+    posting = email_parsing.extract(LINKEDIN)[0]
+
+    assert posting.company == "Paystack"
+    assert posting.location == "Lagos, Nigeria"
+
+
+def test_the_pay_is_kept_and_kept_out_of_the_location():
+    """Otherwise "Abuja, Nigeria ₦600,000 a month" becomes the location and
+    no salary filter ever matches the row."""
+    posting = email_parsing.extract(LINKEDIN)[1]
+
+    assert posting.salary == "₦600,000 - ₦900,000 a month"
+    assert posting.location == "Abuja, Nigeria"
+
+
+def test_tracking_is_stripped_so_the_same_job_is_not_stored_daily():
+    """Alert links carry per-send parameters, and source_url is the dedupe
+    key — so the same listing arrived under a new URL every morning and was
+    inserted again each time."""
+    monday = email_parsing.extract(
+        '<a href="https://www.linkedin.com/comm/jobs/view/3912345678/?trk=eml-a&trackingId=AAA">X Role</a>'
+    )[0]
+    tuesday = email_parsing.extract(
+        '<a href="https://www.linkedin.com/comm/jobs/view/3912345678/?trk=eml-b&trackingId=BBB">X Role</a>'
+    )[0]
+
+    assert monday.url == tuesday.url == "https://www.linkedin.com/jobs/view/3912345678"
+
+
+def test_an_indeed_link_keeps_only_the_part_that_identifies_the_job():
+    posting = email_parsing.extract(
+        '<a href="https://ng.indeed.com/rc/clk?jk=9f8e7d6c5b4a&fccid=zz&vjs=3&from=ja">Data Analyst</a>'
+    )[0]
+
+    assert posting.url == "https://www.indeed.com/viewjob?jk=9f8e7d6c5b4a"
+
+
+def test_a_redirect_wrapper_is_unwrapped_to_the_real_posting():
+    posting = email_parsing.extract(
+        '<a href="https://click.example.test/x?url=https%3A%2F%2Fwww.jobberman.com%2Flistings%2F'
+        'backend-engineer-7ab3c9">Backend Engineer</a>'
+    )[0]
+
+    assert posting.url == "https://www.jobberman.com/listings/backend-engineer-7ab3c9"
+
+
+def test_a_link_whose_text_is_an_image_falls_back_to_the_slug():
+    """A worse title than the anchor text, and a far better one than
+    dropping the listing."""
+    posting = email_parsing.extract(
+        '<a href="https://www.jobberman.com/listings/senior-product-designer-7ab3c9"><img src="x"></a>'
+    )[0]
+
+    assert posting.title == "Senior Product Designer"
+
+
+def test_the_same_job_linked_twice_in_one_email_is_one_posting():
+    """Boards link the title and a "Apply" button to the same posting."""
+    postings = email_parsing.extract(
+        '<a href="https://www.jobberman.com/listings/a-role-1">A Role</a>'
+        '<a href="https://www.jobberman.com/listings/a-role-1">Apply now</a>'
+    )
+
+    assert len(postings) == 1
+
+
+def test_an_email_with_nothing_in_it_returns_nothing_rather_than_guessing():
+    assert email_parsing.extract("<html><body><p>Your weekly roundup.</p></body></html>") == []
+    assert email_parsing.extract("") == []
+
+
+def test_broken_markup_does_not_stop_the_read():
+    """Bulk mail is full of unclosed tags; a parser error must not cost the
+    whole message."""
+    postings = email_parsing.extract(
+        '<div><a href="https://www.jobberman.com/listings/a-role-1">A Role<div>Acme'
+    )
+
+    assert postings and postings[0].title == "A Role"
+
+
+# ---------- the plain-text shape ----------
+
+def test_a_plain_text_alert_is_read_line_by_line():
+    postings = email_parsing.extract(
+        "8 new jobs\n"
+        "Growth Marketer at Shopify - Toronto, ON\n"
+        "Head of Growth at Paystack, Lagos\n"
+        "Unsubscribe\n"
+    )
+
+    assert [(p.title, p.company, p.location) for p in postings] == [
+        ("Growth Marketer", "Shopify", "Toronto, ON"),
+        ("Head of Growth", "Paystack", "Lagos"),
+    ]
+
+
+def test_a_legal_suffix_is_not_mistaken_for_a_city():
+    posting = email_parsing.extract("Engineer at Acme, Inc.")[0]
+
+    assert posting.company == "Acme, Inc."
+    assert posting.location is None
+
+
+# ---------- what the caller gets ----------
+
+def test_the_result_is_the_same_shape_the_model_returned():
+    """So nothing downstream can tell which path produced it — the ingest
+    code should not have two kinds of posting to reason about."""
+    posting = email_parsing.extract(LINKEDIN)[0]
+
+    assert isinstance(posting, ExtractedJobPosting)
+
+
+def test_the_model_is_not_called_for_an_email_that_parses(monkeypatch):
+    from app.services import email_extraction
+
+    def explode(*a, **k):
+        raise AssertionError("paid for an email the parser could read")
+
+    monkeypatch.setattr(email_extraction.ai_client, "complete_json", explode)
+    postings = email_extraction.extract_jobs_from_email("", raw_body=LINKEDIN)
+
+    assert len(postings) == 2
+
+
+def test_an_unreadable_email_costs_nothing_unless_the_fallback_is_on(monkeypatch):
+    from app.core.config import get_settings
+    from app.services import email_extraction
+
+    monkeypatch.setattr(get_settings(), "EMAIL_EXTRACTION_USE_AI", False)
+
+    def explode(*a, **k):
+        raise AssertionError("called the model with the fallback off")
+
+    monkeypatch.setattr(email_extraction.ai_client, "complete_json", explode)
+
+    assert email_extraction.extract_jobs_from_email("A roundup with no listings in it.") == []
