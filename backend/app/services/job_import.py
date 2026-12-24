@@ -23,6 +23,7 @@ import logging
 
 from sqlalchemy.orm import Session
 
+from app.models.enums import JobLane
 from app.models.job import Job
 from app.services import aggregation
 from app.services.markets import resolve_market
@@ -139,6 +140,16 @@ def import_rows(db: Session, rows: list[dict], *, default_market: str | None = N
 
         # The listing's own location wins, exactly as it does for the email
         # bridge; the column, or the form's default, is the fallback.
+        # The lane column was documented and then ignored, so an import that
+        # named its own job family silently got the guess instead.
+        lane = (row.get("lane") or "").strip().lower()
+        if lane:
+            try:
+                normalized["lane"] = JobLane(lane)
+            except ValueError:
+                rejected.append({"row": index, "reason": f"unknown lane: {lane}"})
+                continue
+
         stated = row.get("market") or default_market
         normalized["market"] = resolve_market(normalized["location"], markets) or stated or None
         db.add(Job(**normalized))

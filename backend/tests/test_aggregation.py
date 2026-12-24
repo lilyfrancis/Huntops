@@ -157,3 +157,47 @@ def test_ingest_all_skips_jobs_already_in_db(db_session):
 
     assert summary["working"]["inserted"] == 0
     assert db_session.query(Job).filter(Job.source_url == "https://x.example/existing").count() == 1
+
+
+# ---------- lanes the old patterns dropped ----------
+
+def test_ordinary_sales_and_operations_titles_are_not_other():
+    """Measured on real Lagos listings: sixteen of thirty-eight fell into
+    `other`, including "Head of Sales" and "Director of Operations" — and
+    `other` is excluded the moment a user picks any job family, so a third
+    of the supply was invisible to the people it was for. The old patterns
+    named a handful of US-style titles and missed the ordinary ones."""
+    from app.models.enums import JobLane
+    from app.services.aggregation import infer_lane
+
+    cases = {
+        "Head of Sales": JobLane.sales,
+        "Senior Sales Manager": JobLane.sales,
+        "Corporate Sales Manager": JobLane.sales,
+        "Telecom Sales Manager": JobLane.sales,
+        "Partnership & Alliance Manager": JobLane.sales,
+        "Business-to-Business Manager": JobLane.sales,
+        "Modern Trade Manager": JobLane.sales,
+        "Director of Operations": JobLane.operations,
+        "Head, Retail Operations & Sales": JobLane.sales,
+        "Head of Activation Operations": JobLane.operations,
+        "Chief Product Officer": JobLane.product,
+        "Product Design": JobLane.design,
+        "Country Head - West & Central Africa": JobLane.leadership,
+    }
+    for title, expected in cases.items():
+        assert infer_lane(title, "") is expected, f"{title} -> {infer_lane(title, '')}"
+
+
+def test_broadening_did_not_swallow_the_other_families():
+    """`operations` now matches the bare word, which is close to several
+    other families — this pins that they still win where they should."""
+    from app.models.enums import JobLane
+    from app.services.aggregation import infer_lane
+
+    assert infer_lane("Senior Software Engineer", "") is JobLane.engineering
+    assert infer_lane("Chief Operating Officer", "") is JobLane.leadership
+    assert infer_lane("Revenue Operations Manager", "") is JobLane.revops
+    assert infer_lane("Marketing Operations Lead", "") is JobLane.revops
+    assert infer_lane("Financial Analyst", "") is JobLane.finance
+    assert infer_lane("Talent Acquisition Partner", "") is JobLane.hr

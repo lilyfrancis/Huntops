@@ -160,21 +160,31 @@ _LANE_PATTERNS: list[tuple[JobLane, re.Pattern]] = [
     (JobLane.leadership, re.compile(
         r"\b(general manager|chief operating|\bcoo\b|chief revenue|\bcro\b|chief business|\bcbdo\b|"
         r"chief commercial|head of growth|head of revenue|vp of|managing director|chief executive|"
-        r"\bceo\b|chief technology|\bcto\b)\b", re.I)),
+        r"\bceo\b|chief technology|\bcto\b|country head|country manager|"
+        r"chief financial|\bcfo\b)\b", re.I)),
     (JobLane.engineering, re.compile(
         r"\b(software engineer|developer|programmer|backend|front[- ]end|full[- ]stack|devops|\bsre\b|"
         r"site reliability|data engineer|qa engineer|mobile engineer|ios developer|android developer)\b", re.I)),
-    (JobLane.product, re.compile(r"\b(product manager|product owner|product lead|product analyst)\b", re.I)),
-    (JobLane.design, re.compile(r"\b(product designer|ux designer|ui designer|graphic designer|visual designer|design lead)\b", re.I)),
+    (JobLane.product, re.compile(r"\b(product manager|product owner|product lead|product analyst|"
+                                 r"chief product|head of product|product marketing manager)\b", re.I)),
+    (JobLane.design, re.compile(r"\b(product design(er)?|ux designer|ui designer|graphic designer|"
+                                r"visual designer|design lead|brand designer)\b", re.I)),
     (JobLane.revops, re.compile(r"\b(revops|revenue operations|sales operations|marketing operations)\b", re.I)),
     (JobLane.gtm, re.compile(r"\b(go[- ]to[- ]market|\bgtm\b|revenue engineer|growth engineer)\b", re.I)),
     (JobLane.automation, re.compile(
         r"\b(automation engineer|automation specialist|workflow automation|marketing automation|"
         r"no[- ]code|integration engineer|integration specialist|solutions engineer|n8n|zapier)\b", re.I)),
-    (JobLane.sales, re.compile(r"\b(account executive|sales rep|sales representative|business development|\bbdr\b|\bsdr\b|partnership manager)\b", re.I)),
+    # Broadened after measuring it: "Head of Sales", "Senior Sales Manager"
+    # and "Corporate Sales Manager" all fell through to `other`, and `other`
+    # is excluded the moment a user picks any job family — so a third of the
+    # Nigerian supply was invisible to the people it was for. The old list
+    # named a handful of US-style titles and missed the ordinary ones.
+    (JobLane.sales, re.compile(r"\b(sales|account executive|business[- ]to[- ]business|\bb2b\b|"
+                               r"business development|\bbdr\b|\bsdr\b|partnerships?|alliance|"
+                               r"trade manager|commercial manager)\b", re.I)),
     (JobLane.customer_success, re.compile(r"\b(customer success|customer support|support specialist|client success)\b", re.I)),
     (JobLane.marketing, re.compile(r"\b(marketing|demand gen|growth marketing|performance marketing|lifecycle marketing|\bseo\b|brand manager|content marketing)\b", re.I)),
-    (JobLane.operations, re.compile(r"\b(operations manager|ops manager|business operations|operations lead|office manager)\b", re.I)),
+    (JobLane.operations, re.compile(r"\b(operations?|ops manager|office manager|supply chain|logistics)\b", re.I)),
     (JobLane.finance, re.compile(r"\b(finance manager|financial analyst|controller|accountant|accounting)\b", re.I)),
     (JobLane.hr, re.compile(r"\b(human resources|hr manager|people operations|talent acquisition|recruiter|recruiting)\b", re.I)),
 ]
