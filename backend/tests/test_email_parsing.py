@@ -283,3 +283,79 @@ def test_the_mailbox_passes_the_markup_through(db_session):
     assert summary["extracted"] == 1
     assert summary["inserted"] == 1
     assert db_session.query(Job).filter(Job.title == "Head of Sales").count() == 1
+
+
+# ---------- reading the mail that arrived while this was broken ----------
+
+def test_a_backfill_walks_forward_through_history_in_batches(db_session):
+    """718 messages sat in a live mailbox, read and producing nothing,
+    because the parser was handed the half of each email without the links.
+    Those messages are still in the inbox — so the largest piece of supply
+    available is mail already received.
+
+    The ordinary sync takes the NEWEST page and advances the cursor past
+    everything, which would skip the history entirely. Oldest-first steps
+    forward instead.
+    """
+    from unittest.mock import patch
+
+    from app.core.crypto import encrypt
+    from app.models.alert_mailbox import AlertMailbox
+    from app.services import alert_mailboxes, imap_client
+    from app.scripts.reread_mailboxes import reread
+
+    box = AlertMailbox(
+        email_address="alerts@backfill.test", label="NG", market="Nigeria",
+        imap_host="imap.test", imap_username="alerts@backfill.test",
+        imap_password_encrypted=encrypt("x"), imap_folder="INBOX",
+        last_seen_uid=900, uid_validity=1,
+    )
+    db_session.add(box)
+    db_session.commit()
+
+    history = [
+        imap_client.FetchedMessage(
+            uid=uid,
+            sender="LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>",
+            body="plain text with no links",
+            html=f'<a href="https://www.linkedin.com/comm/jobs/view/{4000 + uid}/?trk=e">'
+                 f"Role {uid}</a><div>Paystack · Lagos, Nigeria</div>",
+        )
+        for uid in range(1, 4)
+    ]
+    served: list[int] = []
+
+    def fake_fetch(creds, *, since_uid, uid_validity, lookback_days, oldest_first=False):
+        # Only what the cursor has not reached, oldest first — the real
+        # client's behaviour, which is what makes the walk terminate.
+        assert oldest_first is True
+        batch = [m for m in history if m.uid > (since_uid or 0)][:2]
+        served.extend(m.uid for m in batch)
+        return batch, 1
+
+    with patch.object(imap_client, "fetch_messages", side_effect=fake_fetch):
+        with patch.object(alert_mailboxes.imap_client, "fetch_messages", side_effect=fake_fetch):
+            totals = reread(address="alerts@backfill.test")
+
+    # Every message reached, none twice, and the cursor rewound past 900.
+    assert served == [1, 2, 3]
+    assert totals["added"] == 3
+
+
+def test_a_dry_run_rewinds_nothing(db_session):
+    from app.core.crypto import encrypt
+    from app.models.alert_mailbox import AlertMailbox
+    from app.scripts.reread_mailboxes import reread
+
+    box = AlertMailbox(
+        email_address="alerts@untouched.test", label="NG", market="Nigeria",
+        imap_host="imap.test", imap_username="alerts@untouched.test",
+        imap_password_encrypted=encrypt("x"), imap_folder="INBOX", last_seen_uid=900,
+    )
+    db_session.add(box)
+    db_session.commit()
+
+    reread(address="alerts@untouched.test", dry_run=True)
+    db_session.refresh(box)
+
+    assert box.last_seen_uid == 900

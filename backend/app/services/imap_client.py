@@ -208,7 +208,8 @@ def test_connection(creds: Credentials) -> None:
 
 
 def fetch_messages(
-    creds: Credentials, *, since_uid: int | None, uid_validity: int | None, lookback_days: int
+    creds: Credentials, *, since_uid: int | None, uid_validity: int | None, lookback_days: int,
+    oldest_first: bool = False,
 ) -> tuple[list[FetchedMessage], int]:
     """Return new messages and the folder's current UIDVALIDITY.
 
@@ -245,7 +246,13 @@ def fetch_messages(
 
         # Newest first, then re-sorted ascending, so a mailbox over the cap
         # yields the most recent messages rather than the oldest ones.
-        uids = sorted(sorted(uids, reverse=True)[:MAX_MESSAGES_PER_SYNC])
+        #
+        # `oldest_first` inverts that, for walking back through mail already
+        # received. The cursor advances to the batch's own highest UID either
+        # way, so repeated runs step forward through history instead of
+        # re-reading the same newest page and skipping everything behind it.
+        uids = sorted(uids)
+        uids = uids[:MAX_MESSAGES_PER_SYNC] if oldest_first else uids[-MAX_MESSAGES_PER_SYNC:]
 
         messages: list[FetchedMessage] = []
         for uid in uids:

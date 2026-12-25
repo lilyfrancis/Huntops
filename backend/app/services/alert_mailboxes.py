@@ -203,7 +203,7 @@ def _describe_failure(mailbox: AlertMailbox, e: Exception) -> str:
     return f"{text} ({where})"[:2000]
 
 
-def sync_mailbox(db: Session, mailbox: AlertMailbox) -> dict:
+def sync_mailbox(db: Session, mailbox: AlertMailbox, *, oldest_first: bool = False) -> dict:
     started_at = datetime.now(timezone.utc)
     status, error = "success", None
     fetched = extracted_total = inserted_total = 0
@@ -226,6 +226,7 @@ def sync_mailbox(db: Session, mailbox: AlertMailbox) -> dict:
             since_uid=mailbox.last_seen_uid,
             uid_validity=mailbox.uid_validity,
             lookback_days=settings.EMAIL_SYNC_LOOKBACK_DAYS,
+            oldest_first=oldest_first,
         )
         fetched = len(messages)
 
