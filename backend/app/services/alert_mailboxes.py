@@ -212,6 +212,20 @@ def sync_mailbox(db: Session, mailbox: AlertMailbox, *, oldest_first: bool = Fal
     # mailbox up can see *why* nothing came out of it, rather than reading
     # "success, 0 inserted" and having to guess.
     skipped_senders: dict[str, int] = {}
+    # URLs added in this run but not yet committed.
+    #
+    # The session is autoflush=False, so a pending db.add() is invisible to
+    # the query below — two emails carrying the same listing both pass the
+    # duplicate check, both are added, and the commit dies on the unique
+    # index. A daily sync handles a handful of new messages and never hit it;
+    # a backfill reads two hundred digests at a time, where the same job
+    # appears constantly. aggregation.ingest_all has carried this set for the
+    # same reason since it was written.
+    seen_urls: set[str] = set()
+    # Kept outside the transaction, so the cursor can still be advanced in a
+    # fresh one if writing the batch fails. Without it a failed batch is
+    # re-read for ever.
+    highest_uid: int | None = None
 
     # Loaded once per run rather than per message: a batch is hundreds of
     # messages and this list changes about once a month.
@@ -290,8 +304,13 @@ def sync_mailbox(db: Session, mailbox: AlertMailbox, *, oldest_first: bool = Fal
                 )
                 if not normalized:
                     continue
-                if db.query(Job.id).filter(Job.source_url == normalized["source_url"]).first():
+                url = normalized["source_url"]
+                if url in seen_urls:
                     continue
+                if db.query(Job.id).filter(Job.source_url == url).first():
+                    seen_urls.add(url)
+                    continue
+                seen_urls.add(url)
 
                 # The listing's own location wins where it says anything
                 # definite. LinkedIn sends every saved search to the one
@@ -307,7 +326,8 @@ def sync_mailbox(db: Session, mailbox: AlertMailbox, *, oldest_first: bool = Fal
         # Advanced only after every message was processed. Moving it earlier
         # would mean a crash mid-loop permanently skipped the rest of the batch.
         if messages:
-            mailbox.last_seen_uid = max(m.uid for m in messages)
+            highest_uid = max(m.uid for m in messages)
+            mailbox.last_seen_uid = highest_uid
         mailbox.uid_validity = current_validity
         mailbox.last_synced_at = datetime.now(timezone.utc)
 
@@ -340,12 +360,39 @@ def sync_mailbox(db: Session, mailbox: AlertMailbox, *, oldest_first: bool = Fal
         mailbox.last_error = error
         logger.exception("Sync failed for %s", mailbox.email_address)
 
-    db.add(EmailSyncRun(
-        mailbox_id=mailbox.id, status=status, fetched_count=fetched, extracted_count=extracted_total,
-        inserted_count=inserted_total, error=error, started_at=started_at,
-        finished_at=datetime.now(timezone.utc),
-    ))
-    db.commit()
+    def _record(run_status: str, run_error: str | None, inserted: int) -> None:
+        db.add(EmailSyncRun(
+            mailbox_id=mailbox.id, status=run_status, fetched_count=fetched,
+            extracted_count=extracted_total, inserted_count=inserted, error=run_error,
+            started_at=started_at, finished_at=datetime.now(timezone.utc),
+        ))
+        db.commit()
+
+    try:
+        _record(status, error, inserted_total)
+    except Exception as e:
+        # This commit was outside the error handling, so a batch that could
+        # not be written killed the caller instead of being recorded as one
+        # bad batch. A backfill walking months of mail cannot be stopped by a
+        # single collision.
+        db.rollback()
+        status, error = "error", _describe_failure(mailbox, e)
+        inserted_total = 0
+        logger.exception("Could not write the batch for %s", mailbox.email_address)
+
+        # The cursor has to move even though nothing was written, or the same
+        # batch is read again on every pass until the ceiling stops it.
+        fresh = db.get(AlertMailbox, mailbox.id)
+        if fresh is not None:
+            if highest_uid is not None:
+                fresh.last_seen_uid = highest_uid
+            fresh.last_error = error
+            fresh.last_synced_at = datetime.now(timezone.utc)
+        try:
+            _record(status, error, 0)
+        except Exception:
+            db.rollback()
+            logger.exception("Could not record the failed run for %s", mailbox.email_address)
 
     return {
         "mailbox": mailbox.email_address,

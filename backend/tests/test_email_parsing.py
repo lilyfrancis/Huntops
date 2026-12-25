@@ -359,3 +359,85 @@ def test_a_dry_run_rewinds_nothing(db_session):
     db_session.refresh(box)
 
     assert box.last_seen_uid == 900
+
+
+# ---------- the same listing in two emails ----------
+
+def _box(db, address="dupes@example.test"):
+    from app.core.crypto import encrypt
+    from app.models.alert_mailbox import AlertMailbox
+
+    box = AlertMailbox(
+        email_address=address, label="NG", market="Nigeria",
+        imap_host="imap.test", imap_username=address,
+        imap_password_encrypted=encrypt("x"), imap_folder="INBOX",
+    )
+    db.add(box)
+    db.commit()
+    return box
+
+
+def _alert(uid, job_id):
+    from app.services import imap_client
+
+    return imap_client.FetchedMessage(
+        uid=uid,
+        sender="LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>",
+        body="plain",
+        html=f'<a href="https://www.linkedin.com/comm/jobs/view/{job_id}/?trk=eml-{uid}">'
+             f"Head of Sales</a><div>Paystack · Lagos, Nigeria</div>",
+    )
+
+
+def test_the_same_job_in_two_emails_is_stored_once(db_session):
+    """The session is autoflush=False, so a pending add is invisible to the
+    duplicate check: both emails passed it, both were added, and the commit
+    died on the unique index. A daily sync handles a few new messages and
+    never hit it. A backfill reads two hundred digests at a time, where the
+    same listing appears constantly — which is exactly where it did."""
+    from unittest.mock import patch
+
+    from app.models.job import Job
+    from app.services import alert_mailboxes, imap_client
+
+    box = _box(db_session)
+    # Same posting, two different mornings, different tracking on each.
+    batch = [_alert(1, 5550001), _alert(2, 5550001), _alert(3, 5550002)]
+
+    with patch.object(imap_client, "fetch_messages", return_value=(batch, 1)):
+        result = alert_mailboxes.sync_mailbox(db_session, box)
+
+    assert result["status"] == "success", result.get("error")
+    assert result["inserted"] == 2
+    assert db_session.query(Job).filter(Job.source.like("email-%")).count() == 2
+
+
+def test_a_batch_that_cannot_be_written_is_recorded_not_fatal(db_session):
+    """This commit sat outside the error handling, so one bad batch killed
+    the caller. A backfill walking months of mail cannot be stopped by a
+    single collision."""
+    from unittest.mock import patch
+
+    from app.models.email_sync_run import EmailSyncRun
+    from app.services import alert_mailboxes, imap_client
+
+    box = _box(db_session, address="failing@example.test")
+    calls = {"n": 0}
+    real_commit = db_session.commit
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("unique constraint")
+        return real_commit()
+
+    with patch.object(imap_client, "fetch_messages", return_value=([_alert(7, 5550003)], 1)):
+        with patch.object(db_session, "commit", side_effect=flaky):
+            result = alert_mailboxes.sync_mailbox(db_session, box)
+
+    assert result["status"] == "error"
+    assert result["inserted"] == 0
+    # Recorded rather than lost, and the cursor moved so the next pass does
+    # not read the same batch again.
+    assert db_session.query(EmailSyncRun).filter(EmailSyncRun.mailbox_id == box.id).count() == 1
+    assert box.last_seen_uid == 7
