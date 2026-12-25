@@ -26,7 +26,7 @@ from app.db.base import SessionLocal
 from app.models.alert_mailbox import AlertMailbox
 from app.models.email_sync_run import EmailSyncRun
 from app.models.ingestion_run import IngestionRun
-from app.models.enums import JobStatus
+from app.models.enums import JobLane, JobStatus
 from app.models.job import Job
 from app.models.user import User
 from app.services import preferences
@@ -179,6 +179,44 @@ def _supply(db) -> None:
     print(f"\n  {from_email} of {sum(c for _s, c in rows)} active jobs came from email alerts.")
 
 
+def _quality(db) -> None:
+    """Whether the pool is worth showing anybody.
+
+    A count of jobs says nothing about whether they are usable. A listing
+    with no company name is one a reader cannot judge; one with no job
+    family is invisible the moment they pick a field; one with no salary
+    cannot be filtered on. Five thousand bad rows are worse than five
+    hundred good ones, because they fill the feed and nobody comes back.
+    """
+    _rule("Is the pool usable")
+    active = db.query(Job).filter(Job.status == JobStatus.active)
+    total = active.count()
+    if not total:
+        print("  The pool is empty.")
+        return
+
+    def _pct(n: int) -> str:
+        return f"{n:>6}  ({n / total:.0%})"
+
+    print(f"  {total} active job(s).")
+    print(f"  {_pct(active.filter(Job.company_name.isnot(None)).count())} name a company")
+    print(f"  {_pct(active.filter(Job.lane.isnot(None), Job.lane != JobLane.other).count())} "
+          f"have a job family")
+    print(f"  {_pct(active.filter(Job.salary_annual_max.isnot(None)).count())} have a salary")
+    print(f"  {_pct(active.filter(Job.restricted_to.isnot(None)).count())} say who may apply")
+
+    email = active.filter(Job.source.like("email-%"))
+    from_email = email.count()
+    if from_email:
+        named = email.filter(Job.company_name.isnot(None)).count()
+        print(f"\n  Of the {from_email} from alert mailboxes, {named} name a company "
+              f"({named / from_email:.0%}).")
+        if named / from_email < 0.5:
+            print("  Most do not, which means most cannot be judged by a reader. The parser")
+            print("  reads the company from the text beside each link, so a board whose")
+            print("  template puts it elsewhere needs its own rule.")
+
+
 def _geography(db) -> None:
     _rule("Geography the eligibility filter reads")
     active = db.query(Job).filter(Job.status == JobStatus.active)
@@ -242,6 +280,7 @@ def main() -> int:
         _mailboxes(db)
         _sync_runs(db)
         _supply(db)
+        _quality(db)
         _geography(db)
         if args.user:
             _funnel(db, args.user)

@@ -389,3 +389,54 @@ def test_a_manual_aggregation_reports_each_source(capsys):
         run_now._aggregate()
 
     assert "remotive" in capsys.readouterr().out
+
+
+# ---------- is the pool worth showing anybody ----------
+
+def test_the_report_says_how_much_of_the_pool_is_usable(db_session, capsys):
+    """A count of jobs says nothing about whether they can be used. A
+    listing with no company is one a reader cannot judge; with no job family
+    it is invisible the moment they pick a field. Five thousand bad rows are
+    worse than five hundred good ones — they fill the feed and nobody comes
+    back."""
+    from app.scripts.diagnose_feed import _quality
+
+    _job(db_session, "With a company", company_name="Paystack", lane=JobLane.sales)
+    _job(db_session, "Bare", company_name=None, lane=JobLane.other)
+    db_session.commit()
+
+    _quality(db_session)
+    out = capsys.readouterr().out
+
+    assert "2 active job(s)" in out
+    assert "(50%) name a company" in out
+    assert "(50%) have a job family" in out
+
+
+def test_it_calls_out_a_mailbox_harvest_that_cannot_be_judged(db_session, capsys):
+    """The failure mode of a parser that works: thousands of rows, most of
+    them unreadable, which looks like success from the job count alone."""
+    from app.scripts.diagnose_feed import _quality
+
+    for i in range(9):
+        _job(db_session, f"Nameless {i}", company_name=None, source="email-indeed")
+    _job(db_session, "Named", company_name="Paystack", source="email-indeed")
+    db_session.commit()
+
+    _quality(db_session)
+    out = capsys.readouterr().out
+
+    assert "Of the 10 from alert mailboxes, 1 name a company (10%)" in out
+    assert "needs its own rule" in out
+
+
+def test_a_healthy_harvest_raises_no_complaint(db_session, capsys):
+    from app.scripts.diagnose_feed import _quality
+
+    for i in range(10):
+        _job(db_session, f"Role {i}", company_name="Paystack", source="email-indeed")
+    db_session.commit()
+
+    _quality(db_session)
+
+    assert "needs its own rule" not in capsys.readouterr().out
