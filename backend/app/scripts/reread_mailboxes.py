@@ -28,7 +28,11 @@ from app.db.base import SessionLocal
 from app.models.alert_mailbox import AlertMailbox
 from app.services.alert_mailboxes import sync_mailbox
 
-logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+# Warnings and worse only. Reading a thousand emails logs a line per email
+# at INFO, which buries the batch totals under thousands of lines of scroll
+# — and the totals are the entire reason for running this. Anything that
+# actually went wrong still prints.
+logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 # A ceiling on batches per mailbox, so a mailbox with years of history
