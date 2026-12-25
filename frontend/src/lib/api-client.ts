@@ -106,8 +106,18 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { body, isForm, skipAuth, skipRetry, headers, ...rest } = options;
 
+  /* Detected, not declared. `isForm` had to be passed by hand, and a caller
+     that forgot it got its FormData run through JSON.stringify into "{}"
+     with a JSON content type — so the upload arrived with no file and the
+     server answered "file: Field required", which reads as the form being
+     broken rather than as the request never carrying the file. It is still
+     honoured for callers that pass it. */
+  const sendingForm = isForm || body instanceof FormData;
+
   const finalHeaders = new Headers(headers);
-  if (!isForm && body !== undefined) {
+  if (!sendingForm && body !== undefined) {
+    // Never set by hand for a form: the browser has to add its own multipart
+    // boundary, and overwriting it loses every part of the body.
     finalHeaders.set("Content-Type", "application/json");
   }
   if (!skipAuth) {
@@ -118,7 +128,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const res = await fetch(`${API_BASE}${path}`, {
     ...rest,
     headers: finalHeaders,
-    body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
+    body: body === undefined ? undefined : sendingForm ? (body as FormData) : JSON.stringify(body),
   });
 
   if (res.status === 401 && !skipAuth && !skipRetry) {

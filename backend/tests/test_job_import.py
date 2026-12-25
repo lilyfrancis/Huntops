@@ -160,3 +160,46 @@ def test_an_unusable_file_is_a_bad_request_not_a_crash(client):
 
     assert resp.status_code == 400
     assert "title" in resp.json()["detail"]
+
+
+# ---------- the same import, without a browser ----------
+
+def test_a_csv_on_disk_can_be_imported_from_the_command_line(db_session, tmp_path, capsys):
+    """A second route to the same place. The admin form sent its request
+    without the file attached and answered "file: Field required", and there
+    was nothing to fall back on — so a frontend bug stopped the only way to
+    get listings in."""
+    from app.scripts.import_jobs import main
+
+    path = tmp_path / "jobs.csv"
+    path.write_text(CSV, encoding="utf-8")
+
+    import sys
+    argv = sys.argv
+    sys.argv = ["import_jobs", str(path), "--market", "Nigeria"]
+    try:
+        assert main() == 0
+    finally:
+        sys.argv = argv
+
+    assert "2 added" in capsys.readouterr().out
+    assert db_session.query(Job).filter(Job.source == "import").count() == 2
+
+
+def test_a_dry_run_from_the_command_line_writes_nothing(db_session, tmp_path, capsys):
+    import sys
+
+    from app.scripts.import_jobs import main
+
+    path = tmp_path / "jobs.csv"
+    path.write_text(CSV, encoding="utf-8")
+
+    argv = sys.argv
+    sys.argv = ["import_jobs", str(path), "--dry-run"]
+    try:
+        assert main() == 0
+    finally:
+        sys.argv = argv
+
+    assert "Nothing was written" in capsys.readouterr().out
+    assert db_session.query(Job).filter(Job.source == "import").count() == 0
