@@ -90,7 +90,10 @@ def test_internal_jobs_cost_nothing_to_see(db_session):
 def test_applying_unlocks_without_a_second_charge(client, db_session, external):
     """They committed and were charged for the apply. Charging again to read
     what they applied to would be charging twice for one decision."""
-    user = _seeker(db_session, credits=100, email="applied@example.com")
+    # Paying, because filing an application by hand is behind payment now.
+    # Unlocking is not — that is what free credits are for — and this test is
+    # about the apply not charging twice for one decision.
+    user = _seeker(db_session, tier=SubscriptionTier.pro, credits=100, email="applied@example.com")
     token = client.post("/api/auth/login",
                         json={"email": user.email, "password": "StrongPass1"}).json()
 

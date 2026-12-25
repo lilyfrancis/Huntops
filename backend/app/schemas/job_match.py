@@ -48,3 +48,8 @@ class MatchRunOut(BaseModel):
     # about a failed run reads as "there is nothing newer", which is a
     # different and much more discouraging fact.
     scoring_error: str | None = None
+    # Whether these scores came from keyword overlap rather than the model.
+    # The page says so where the reader is already judging the result —
+    # without it a free user has no way to know a better reading exists, and
+    # so no reason to think they are missing anything.
+    scored_locally: bool = False

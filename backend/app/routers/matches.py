@@ -50,6 +50,7 @@ def match_jobs(
     # market or lane they did want could be crowded out of the candidate cap
     # by jobs they would never see.
     prefs = preferences.get_or_create(db, current_user)
+    paid = entitlements.has_paid(db, current_user)
     # Only the jobs this user has no score for yet. Pressing Refresh twice in
     # a row used to re-score and re-charge for the identical forty jobs.
     #
@@ -80,7 +81,7 @@ def match_jobs(
     # turns the model on, and the model then upgrades exactly the rows it
     # has not read.
     scoring_error = None
-    if jobs and not entitlements.has_paid(db, current_user):
+    if jobs and not paid:
         for resume, group in resume_selection.group_by_resume(db, current_user, jobs):
             scored = local_matching.score_jobs(
                 resume, group, eligibility=prefs.eligibility, home_market=current_user.home_market
@@ -188,4 +189,5 @@ def match_jobs(
         unscored_remaining=unscored_remaining,
         below_threshold=below_threshold,
         scoring_error=scoring_error,
+        scored_locally=not paid,
     )

@@ -63,3 +63,42 @@ def has_paid(db: Session, user: User) -> bool:
         .first()
         is not None
     )
+
+
+# What a free account's signup credits are allowed to buy.
+#
+# Unlocking a listing and nothing else. An unlock costs us nothing to serve
+# — it reveals a company name and a link already in the database — so three
+# of them can be given to everybody who signs up, however many that is, and
+# they are the moment the product proves itself: three real companies the
+# person can go after today.
+#
+# The other two things credits buy have real cost behind them, and giving
+# them away removes the reason to pay for them. A tailored cover letter is a
+# model call. A concierge application is a person filing a form by hand,
+# which is worse than the model call at advertising scale, because it does
+# not get cheaper.
+PAID_ONLY_ACTIONS = ("tailor", "concierge_apply")
+
+
+class PaymentRequired(Exception):
+    """A free account asked for something only a paying one can have.
+
+    Carries the sentence the user sees, because the wall is the pitch: a
+    refusal that does not say what paying would buy is a dead end.
+    """
+
+
+def require_paid(db: Session, user: User, what: str) -> None:
+    """Raises PaymentRequired unless this account has paid for something.
+
+    `what` names the thing in the user's words, not ours — "a tailored cover
+    letter", not "tailor" — since it is read by somebody deciding whether to
+    buy, not by somebody reading our logs.
+    """
+    if has_paid(db, user):
+        return
+    raise PaymentRequired(
+        f"{what} is part of a paid plan. Your free credits unlock listings — "
+        f"company names and apply links — and upgrading adds this."
+    )

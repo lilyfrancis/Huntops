@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { PageHeader } from "@/components/layout/page-header";
 import { MatchCard } from "@/components/matches/match-card";
 import { JobDetailDialog } from "@/components/jobs/job-detail-dialog";
@@ -73,6 +73,32 @@ function ScoringProgress({
       </p>
       <Button size="sm" variant="outline" onClick={onRefresh} disabled={busy}>
         {busy ? "Scoring…" : "Score more"}
+      </Button>
+    </div>
+  );
+}
+
+/** What a free account is seeing, and what paying changes.
+ *
+ * Both scorers render the same way — a number and a sentence — so a free
+ * user has no way to know a better reading exists and no reason to think
+ * they are missing anything. Said once, at the top, where they are already
+ * judging the result.
+ *
+ * Deliberately an offer and not an apology. The scores below are real,
+ * computed from this person's own CV; the pitch is that a full read is
+ * better, which is true, rather than that what they have is broken.
+ */
+function UpgradeToFullScoring() {
+  return (
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet/25 bg-violet-soft px-4 py-3">
+      <p className="min-w-0 flex-1 text-sm text-violet-dark">
+        <Sparkles className="mr-1.5 inline h-3.5 w-3.5" />
+        These are matched on the skills in your CV. A paid plan reads your CV against
+        each role in full — and unlocks tailored cover letters and applying on your behalf.
+      </p>
+      <Button size="sm" asChild>
+        <Link to="/app/profile">See plans</Link>
       </Button>
     </div>
   );
@@ -165,6 +191,8 @@ export function MatchesPage() {
           </Button>
         }
       />
+
+      {run?.scored_locally && matches && matches.length > 0 && <UpgradeToFullScoring />}
 
       {isLoading ? (
         <PageSpinner />

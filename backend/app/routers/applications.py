@@ -21,7 +21,7 @@ from app.schemas.application import (
     ApplicationOut,
     ApplicationStatusUpdate,
 )
-from app.services import concierge, tailoring
+from app.services import concierge, entitlements, tailoring
 from app.services.ai_client import AIResponseError
 from app.services.credits import can_afford
 
@@ -179,6 +179,14 @@ def create_or_get_draft(
         )
 
     if existing is None or regenerate:
+        # Checked before credits: a free account must be told it needs a
+        # plan, not that it is ten credits short of something it could never
+        # buy. Reading a draft already written stays free — they paid for it
+        # once and the wall is on making a new one.
+        try:
+            entitlements.require_paid(db, current_user, "A tailored cover letter")
+        except entitlements.PaymentRequired as e:
+            raise HTTPException(status_code=402, detail=str(e))
         if not can_afford(current_user, settings.TAILOR_CREDIT_COST):
             raise HTTPException(
                 status_code=402,

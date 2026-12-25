@@ -462,6 +462,8 @@ export interface MatchRun {
   below_threshold: number;
   /** Why nothing new was scored, when that is the reason. Null when it ran. */
   scoring_error: string | null;
+  /** These scores came from keyword overlap, not the model. */
+  scored_locally: boolean;
 }
 
 export interface ApiValidationItem {

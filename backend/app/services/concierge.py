@@ -26,6 +26,7 @@ from app.models.enums import ConciergeStatus, SubscriptionTier
 from app.models.job import Job
 from app.models.user import User
 from app.services import notifications
+from app.services import entitlements
 from app.services.credits import adjust_credits, can_afford
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,15 @@ def check_can_request(db: Session, user: User) -> None:
     Checked before anything is written or charged: a user told "you have no
     credits" after being charged would be right to be angry.
     """
+    # Before the allowance and before the credits: this one is a person
+    # filing a form by hand, which does not get cheaper with volume, and a
+    # free account that could buy it would be the most expensive kind of
+    # signup there is.
+    try:
+        entitlements.require_paid(db, user, "Applying on your behalf")
+    except entitlements.PaymentRequired as e:
+        raise InsufficientCredits(str(e))
+
     remaining = allowance_remaining(db, user)
     if remaining is not None and remaining <= 0:
         raise AllowanceExhausted(
