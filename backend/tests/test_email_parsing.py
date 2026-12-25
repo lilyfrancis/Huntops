@@ -175,3 +175,111 @@ def test_an_unreadable_email_costs_nothing_unless_the_fallback_is_on(monkeypatch
     monkeypatch.setattr(email_extraction.ai_client, "complete_json", explode)
 
     assert email_extraction.extract_jobs_from_email("A roundup with no listings in it.") == []
+
+
+# ---------- the half of the email the parser needs ----------
+
+MULTIPART_ALERT = """\
+From: LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>
+To: alerts@huntops.site
+Subject: 3 new jobs for "head of sales"
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset="utf-8"
+
+3 new jobs for "head of sales"
+Head of Sales
+Paystack
+Lagos, Nigeria
+View job
+--b1
+Content-Type: text/html; charset="utf-8"
+
+<html><body>
+<a href="https://www.linkedin.com/comm/jobs/view/4011223344/?trk=eml">Head of Sales</a>
+<div>Paystack &middot; Lagos, Nigeria</div>
+</body></html>
+--b1--
+"""
+
+
+def test_the_html_part_is_kept_alongside_the_plain_one():
+    """718 messages read and nothing extracted, on live mailboxes. `body`
+    prefers text/plain — the right call when a model read it, same content
+    for a fraction of the tokens — and exactly wrong for a parser that finds
+    listings by their links, because the plain part has none."""
+    from email import message_from_string
+
+    from app.services.imap_client import extract_sender_and_body, html_part
+
+    msg = message_from_string(MULTIPART_ALERT)
+    _sender, body = extract_sender_and_body(msg)
+
+    assert "<a href" not in body          # the plain part, as before
+    assert "<a href" in html_part(msg)    # and the markup, kept
+
+
+def test_an_alert_that_was_extracting_nothing_now_reads():
+    from email import message_from_string
+
+    from app.services.imap_client import html_part
+
+    postings = email_parsing.extract(html_part(message_from_string(MULTIPART_ALERT)))
+
+    assert len(postings) == 1
+    assert postings[0].title == "Head of Sales"
+    assert postings[0].company == "Paystack"
+    assert postings[0].url == "https://www.linkedin.com/jobs/view/4011223344"
+
+
+def test_a_plain_only_alert_still_falls_back_to_the_text():
+    """Not every board sends HTML, and html_part returns "" for those — the
+    caller has to keep using the plain body rather than nothing."""
+    from email import message_from_string
+
+    from app.services.imap_client import extract_sender_and_body, html_part
+
+    msg = message_from_string(
+        "From: LinkedIn <jobalerts-noreply@linkedin.com>\n"
+        "Subject: jobs\n"
+        'Content-Type: text/plain; charset="utf-8"\n\n'
+        "Growth Marketer at Shopify - Toronto, ON\n"
+    )
+    _sender, body = extract_sender_and_body(msg)
+
+    assert html_part(msg) == ""
+    assert email_parsing.extract(html_part(msg) or body)[0].title == "Growth Marketer"
+
+
+def test_the_mailbox_passes_the_markup_through(db_session):
+    """End to end over the real sync path: the message carries both parts and
+    the listing comes out."""
+    from unittest.mock import patch
+
+    from app.core.crypto import encrypt
+    from app.models.alert_mailbox import AlertMailbox
+    from app.models.job import Job
+    from app.services import alert_mailboxes, imap_client
+
+    box = AlertMailbox(
+        email_address="alerts@huntops.test", label="NG", market="Nigeria",
+        imap_host="imap.test", imap_username="alerts@huntops.test",
+        imap_password_encrypted=encrypt("x"), imap_folder="INBOX",
+    )
+    db_session.add(box)
+    db_session.commit()
+
+    message = imap_client.FetchedMessage(
+        uid=1,
+        sender="LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>",
+        body="Head of Sales\nPaystack\nLagos, Nigeria\n",
+        html='<a href="https://www.linkedin.com/comm/jobs/view/4011223344/?trk=eml">'
+             "Head of Sales</a><div>Paystack · Lagos, Nigeria</div>",
+    )
+    with patch.object(imap_client, "fetch_messages", return_value=([message], 1)):
+        summary = alert_mailboxes.sync_mailbox(db_session, box)
+
+    assert summary["extracted"] == 1
+    assert summary["inserted"] == 1
+    assert db_session.query(Job).filter(Job.title == "Head of Sales").count() == 1

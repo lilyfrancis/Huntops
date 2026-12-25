@@ -49,6 +49,12 @@ class FetchedMessage:
     uid: int
     sender: str
     body: str
+    # The text/html part, kept alongside the plain one rather than instead of
+    # it. `body` prefers plain text, which was right when a model read it —
+    # same content, far fewer tokens. It is exactly wrong for a parser that
+    # finds listings by their links, because stripping to plain text throws
+    # the links away. Both readers now get the part they need.
+    html: str = ""
     # Alternative senders, in descending trustworthiness. Empty for ordinary
     # mail; populated when the message looks forwarded.
     forward_hints: list[str] = field(default_factory=list)
@@ -96,6 +102,24 @@ def forward_hints(msg: Message) -> list[str]:
         if value:
             hints.append(value)
     return hints
+
+
+def html_part(msg: Message) -> str:
+    """The text/html part of a message, or "" if it has none.
+
+    Separate from extract_sender_and_body, which prefers plain text and must
+    keep doing so for the model fallback: this is for the link parser, and
+    the two want opposite halves of the same email.
+    """
+    if not msg.is_multipart():
+        return _part_text(msg) if msg.get_content_type() == "text/html" else ""
+    for part in msg.walk():
+        if part.get_content_type() != "text/html":
+            continue
+        if "attachment" in (part.get("Content-Disposition") or "").lower():
+            continue
+        return _part_text(part)
+    return ""
 
 
 def extract_sender_and_body(msg: Message) -> tuple[str, str]:
@@ -232,7 +256,8 @@ def fetch_messages(
             msg = email.message_from_bytes(payload[0][1])
             sender, body = extract_sender_and_body(msg)
             messages.append(FetchedMessage(
-                uid=uid, sender=sender, body=body, forward_hints=forward_hints(msg),
+                uid=uid, sender=sender, body=body, html=html_part(msg),
+                forward_hints=forward_hints(msg),
             ))
 
         return messages, current_validity

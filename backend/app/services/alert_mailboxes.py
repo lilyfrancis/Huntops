@@ -253,7 +253,13 @@ def sync_mailbox(db: Session, mailbox: AlertMailbox) -> dict:
                 # parser reads the anchors, and stripping the HTML throws
                 # away the very thing that identifies a listing.
                 postings = extract_jobs_from_email(
-                    clean_text, raw_body=message.body, sender=message.sender,
+                    clean_text,
+                    # The HTML part when there is one. `body` prefers plain
+                    # text, which has no links in it — and the parser finds
+                    # listings by their links, so it was being handed the one
+                    # half of the email that cannot contain them.
+                    raw_body=message.html or message.body,
+                    sender=message.sender,
                 )
             except AIResponseError as e:
                 # One unparseable email must not abandon the rest of the mailbox.
