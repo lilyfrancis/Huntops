@@ -351,3 +351,41 @@ def test_a_working_mailbox_reports_its_yield(db_session, capsys):
 
     assert "30 added to the pool" in out
     assert "15.0 job(s) per sync" in out
+
+
+# ---------- what a manual run tells you ----------
+
+def test_a_manual_sync_reports_each_mailbox_rather_than_a_count(db_session, capsys):
+    """The scheduled job logs "5 mailbox(es), 0 failed" and throws the counts
+    away, which is exactly the wrong half. A mailbox that reads nine messages
+    and finds nothing in them is a success by that measure — and that was the
+    live failure for seven hundred messages running."""
+    from unittest.mock import patch
+
+    from app.scripts import run_now
+
+    results = [
+        {"mailbox": "alerts@huntops.site", "market": "Nigeria", "status": "success",
+         "fetched": 9, "extracted": 0, "inserted": 0, "error": None},
+        {"mailbox": "alerts-canada@huntops.site", "market": "Canada", "status": "success",
+         "fetched": 6, "extracted": 14, "inserted": 11, "error": None},
+    ]
+    with patch("app.services.alert_mailboxes.sync_all_mailboxes", return_value=results):
+        run_now._sync_mailboxes()
+
+    out = capsys.readouterr().out
+    assert "read=9" in out and "found=0" in out
+    assert "nothing recognised in it" in out
+    assert "11 new job(s) from 15 message(s)" in out
+
+
+def test_a_manual_aggregation_reports_each_source(capsys):
+    from unittest.mock import patch
+
+    from app.scripts import run_now
+
+    with patch("app.services.aggregation.ingest_all",
+               return_value={"remotive": {"fetched": 200, "inserted": 12, "status": "success"}}):
+        run_now._aggregate()
+
+    assert "remotive" in capsys.readouterr().out
