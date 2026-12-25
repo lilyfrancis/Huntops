@@ -270,3 +270,84 @@ def test_the_catch_up_can_be_switched_off(db_session, monkeypatch):
     monkeypatch.setattr(get_settings(), "CATCH_UP_AFTER_HOURS", 0)
 
     assert scheduler.catch_up(run_now=lambda fn: None) == []
+
+
+# ---------- which stage loses the mail ----------
+
+def _mailbox(db, address="alerts@example.test", market="Nigeria"):
+    from app.core.crypto import encrypt
+    from app.models.alert_mailbox import AlertMailbox
+
+    box = AlertMailbox(
+        email_address=address, label=address, market=market,
+        imap_host="imap.example.test", imap_username=address,
+        imap_password_encrypted=encrypt("x"), imap_folder="INBOX",
+    )
+    db.add(box)
+    db.flush()
+    return box
+
+
+def _run(db, box, **counts):
+    from app.models.email_sync_run import EmailSyncRun
+
+    db.add(EmailSyncRun(mailbox_id=box.id, status="success", **counts))
+
+
+def test_a_mailbox_that_reads_mail_but_finds_nothing_says_so(db_session, capsys):
+    """Five mailboxes had produced twenty-three jobs between them. The last
+    ten runs globally is under two days with five mailboxes syncing daily —
+    far too short a window to see that one has never produced anything."""
+    from app.scripts.diagnose_feed import _mailboxes
+
+    box = _mailbox(db_session)
+    _run(db_session, box, fetched_count=9, extracted_count=0, inserted_count=0)
+    _run(db_session, box, fetched_count=6, extracted_count=0, inserted_count=0)
+    db_session.commit()
+
+    _mailboxes(db_session)
+    out = capsys.readouterr().out
+
+    assert "15 message(s) read, 0 listing(s) found" in out
+    assert "recognises no listings" in out
+
+
+def test_a_mailbox_that_never_read_anything_is_distinguished(db_session, capsys):
+    """Nothing arriving and nothing recognised have different fixes, and
+    from outside the product they look identical."""
+    from app.scripts.diagnose_feed import _mailboxes
+
+    box = _mailbox(db_session, address="empty@example.test")
+    _run(db_session, box, fetched_count=0, extracted_count=0, inserted_count=0)
+    db_session.commit()
+
+    _mailboxes(db_session)
+    out = capsys.readouterr().out
+
+    assert "has never read a message" in out
+
+
+def test_a_mailbox_that_never_synced_is_distinguished(db_session, capsys):
+    from app.scripts.diagnose_feed import _mailboxes
+
+    _mailbox(db_session, address="unsynced@example.test")
+    db_session.commit()
+
+    _mailboxes(db_session)
+
+    assert "never synced" in capsys.readouterr().out
+
+
+def test_a_working_mailbox_reports_its_yield(db_session, capsys):
+    from app.scripts.diagnose_feed import _mailboxes
+
+    box = _mailbox(db_session, address="good@example.test")
+    _run(db_session, box, fetched_count=10, extracted_count=24, inserted_count=20)
+    _run(db_session, box, fetched_count=8, extracted_count=18, inserted_count=10)
+    db_session.commit()
+
+    _mailboxes(db_session)
+    out = capsys.readouterr().out
+
+    assert "30 added to the pool" in out
+    assert "15.0 job(s) per sync" in out

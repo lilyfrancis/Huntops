@@ -44,9 +44,44 @@ def _mailboxes(db) -> None:
         print("  NONE CONFIGURED — nothing can arrive from email at all.")
         print("  Add one in Admin -> Alert mailboxes.")
         return
+    # Lifetime totals per mailbox, not the last ten runs globally. With five
+    # mailboxes syncing daily, ten runs is under two days — far too short a
+    # window to see that a mailbox has never produced anything, which is the
+    # question worth asking when five of them have yielded twenty-three jobs.
+    totals = {
+        row[0]: row[1:]
+        for row in db.query(
+            EmailSyncRun.mailbox_id,
+            func.count(EmailSyncRun.id),
+            func.coalesce(func.sum(EmailSyncRun.fetched_count), 0),
+            func.coalesce(func.sum(EmailSyncRun.extracted_count), 0),
+            func.coalesce(func.sum(EmailSyncRun.inserted_count), 0),
+        ).group_by(EmailSyncRun.mailbox_id).all()
+    }
+
     for box in boxes:
+        runs, fetched, extracted, inserted = totals.get(box.id, (0, 0, 0, 0))
         print(f"  {box.email_address}  folder={box.imap_folder!r}  market={box.market!r}")
         print(f"    active={box.is_active}  last_synced={box.last_synced_at}  last_uid={box.last_seen_uid}")
+        print(f"    lifetime: {runs} sync(s), {fetched} message(s) read, "
+              f"{extracted} listing(s) found, {inserted} added to the pool")
+
+        # Which stage loses it. Each of these has a different fix, and from
+        # outside the product they all look the same: no jobs.
+        if runs == 0:
+            print("    -> never synced. Press Sync now in Admin, or check the scheduler.")
+        elif fetched == 0:
+            print("    -> has never read a message. Wrong folder, or no alert mail is")
+            print("       arriving at this address at all. Check the folder name first.")
+        elif extracted == 0:
+            print("    -> reads mail and recognises no listings in it. Either the sender")
+            print("       is not on the allowlist, or no pattern matches that board's")
+            print("       links yet. See LAST ERROR below for the domains it skipped.")
+        elif inserted == 0:
+            print("    -> finds listings but adds none: every one was already in the pool.")
+        else:
+            print(f"    -> working. {inserted / runs:.1f} job(s) per sync on average.")
+
         if box.lanes:
             print(f"    restricted to lanes {box.lanes} — jobs outside these are dropped at ingest")
         if box.last_error:
