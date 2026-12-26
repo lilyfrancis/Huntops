@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { PageSpinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/ui/empty-state";
 import { applicationsApi, jobsApi, outreachApi, preferencesApi } from "@/lib/api";
+import { trackFirstApplication } from "@/lib/analytics";
 import { useAuth } from "@/hooks/use-auth";
 import { ApiError } from "@/lib/api-client";
 import { humanize } from "@/lib/labels";
@@ -91,6 +92,9 @@ export function JobFeedPage() {
   const applyMutation = useMutation({
     mutationFn: (jobId: string) => applicationsApi.apply(jobId),
     onSuccess: (application) => {
+      // The moment a signup becomes a user, which is the thing worth
+      // optimising the ad against.
+      trackFirstApplication();
       toast.success(
         application.is_concierge
           ? "Queued — we'll file this for you and the status will change to filed"

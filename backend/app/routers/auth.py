@@ -75,6 +75,10 @@ def register(request: Request, payload: UserCreate, db: Session = Depends(get_db
         company_name=payload.company_name if payload.role == UserRole.employer else None,
         is_approved=is_approved,
         ai_credits=0,
+        marketing_opt_in=payload.marketing_opt_in,
+        # Stamped only when they actually agreed. The question a complaint
+        # asks is "when did they agree", and a bare true is not an answer.
+        marketing_opt_in_at=datetime.now(timezone.utc) if payload.marketing_opt_in else None,
     )
     db.add(user)
     db.flush()  # assigns user.id without committing yet

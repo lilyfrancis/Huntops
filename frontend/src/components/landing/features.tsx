@@ -10,12 +10,12 @@ const FEATURES = [
   {
     icon: FileText,
     title: "Every Job Deserves a Winning CV",
-    body: "No more generic applications. HuntOps tailors your CV and writes a compelling cover letter for each job, highlighting the skills and experience employers are looking for.",
+    body: "No more generic applications. JobQuick AI tailors your CV and writes a compelling cover letter for each job, highlighting the skills and experience employers are looking for.",
   },
   {
     icon: Target,
     title: "Stop Applying Blindly",
-    body: "Know your chances before you apply. HuntOps scores every opportunity against your skills, experience, and preferred location, helping you focus on jobs that truly fit your profile.",
+    body: "Know your chances before you apply. JobQuick AI scores every opportunity against your skills, experience, and preferred location, helping you focus on jobs that truly fit your profile.",
   },
   {
     icon: Radar,
@@ -30,7 +30,7 @@ const FEATURES = [
   {
     icon: MessageSquare,
     title: "Straight to the hiring manager",
-    body: "Go beyond the Apply button. JobQuick AI finds relevant recruiters and sends personalised pitches highlighting why you're the right candidate for the job.",
+    body: "Go beyond the Apply button. On Elite, JobQuick AI finds relevant recruiters and sends personalised pitches highlighting why you're the right candidate for the job.",
   },
 ];
 

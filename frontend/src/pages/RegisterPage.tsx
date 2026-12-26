@@ -16,6 +16,7 @@ import { TagInput } from "@/components/ui/tag-input";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/lib/api-client";
 import { ApiError } from "@/lib/api-client";
+import { trackRegistration } from "@/lib/analytics";
 import { homePathForRole } from "@/lib/routes";
 import type { JobLane, JobType, PreferenceOptions, WorkMode } from "@/lib/types";
 
@@ -31,6 +32,11 @@ const schema = z
       .regex(/[0-9]/, "Needs a number"),
     role: z.enum(["job_seeker", "employer"]),
     company_name: z.string().optional(),
+    // Optional, not defaulted: a zod default makes the schema's input and
+    // output types differ, which the form resolver cannot reconcile. The
+    // submit handler reads it as false when absent, which is the same rule
+    // — an unanswered question is a no.
+    marketing_opt_in: z.boolean().optional(),
   })
   .refine((data) => data.role !== "employer" || !!data.company_name?.trim(), {
     message: "Company name is required for employers",
@@ -99,6 +105,7 @@ export function RegisterPage() {
         full_name: values.full_name,
         role: values.role,
         company_name: values.role === "employer" ? values.company_name : undefined,
+        marketing_opt_in: values.marketing_opt_in ?? false,
         preferences:
           values.role === "job_seeker"
             ? {
@@ -109,6 +116,10 @@ export function RegisterPage() {
               }
             : undefined,
       });
+      // After the account exists, not when the form is submitted: a failed
+      // registration counted as a conversion teaches the ad platform to
+      // find more people who cannot sign up.
+      trackRegistration();
       toast.success("Welcome to JobQuick AI");
       navigate(homePathForRole(user.role), { replace: true });
     } catch (e) {
@@ -215,7 +226,20 @@ export function RegisterPage() {
             />
           </div>
 
-          {serverError && <p className="text-sm text-danger">{serverError}</p>}
+          {/* Unticked, and it stays unticked. A pre-ticked box is not consent
+            under the NDPR or the GDPR, so a list built on one cannot be
+            used — and the whole point of asking is to have a list that can.
+            Named plainly, because "updates" is not what the emails are. */}
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink-muted">
+          <input
+            type="checkbox"
+            {...register("marketing_opt_in")}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-border-strong accent-violet"
+          />
+          <span>Email me job-search tips and JobQuick offers.</span>
+        </label>
+
+        {serverError && <p className="text-sm text-danger">{serverError}</p>}
 
           <Button onClick={handleSubmit(onSubmit)} className="w-full" disabled={isSubmitting}>
             {isSubmitting ? "Creating account…" : "Create account"}
@@ -269,6 +293,19 @@ export function RegisterPage() {
           <Input id="password" type="password" autoComplete="new-password" {...register("password")} />
           {errors.password && <p className="text-xs text-danger">{errors.password.message}</p>}
         </div>
+
+        {/* Unticked, and it stays unticked. A pre-ticked box is not consent
+            under the NDPR or the GDPR, so a list built on one cannot be
+            used — and the whole point of asking is to have a list that can.
+            Named plainly, because "updates" is not what the emails are. */}
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm text-ink-muted">
+          <input
+            type="checkbox"
+            {...register("marketing_opt_in")}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-border-strong accent-violet"
+          />
+          <span>Email me job-search tips and JobQuick offers.</span>
+        </label>
 
         {serverError && <p className="text-sm text-danger">{serverError}</p>}
 

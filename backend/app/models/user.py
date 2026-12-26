@@ -74,6 +74,18 @@ class User(Base):
     # nobody is skipped because this column arrived after they signed up.
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # Consent to marketing email, given at signup and never assumed.
+    #
+    # Default false, and the box is unticked: a pre-ticked box is not
+    # consent under the NDPR or the GDPR, and a list built on one is a list
+    # that cannot be used. Stored with the moment it was given, because the
+    # question a complaint asks is "when did they agree", and "true" is not
+    # an answer to it.
+    marketing_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    marketing_opt_in_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     is_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_suspended: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 

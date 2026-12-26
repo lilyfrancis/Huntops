@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { trackPurchase } from "@/lib/analytics";
 import { useAuth } from "@/hooks/use-auth";
 import { authApi } from "@/lib/api";
 import { billingApi } from "@/lib/api";
@@ -72,6 +73,28 @@ export function ProfilePage() {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* Purchase is reported once the server says the plan is live, not when
+     Paystack redirects here. The redirect is a URL anybody can type, as the
+     effect above says — counting it would teach the ad platform to find
+     more people who open a payment page and close it.
+
+     Keyed on the plan so an upgrade from Pro to Elite is its own purchase,
+     and recorded in localStorage so a page refresh does not report it
+     twice. */
+  useEffect(() => {
+    const plan = billing?.plans?.find((p) => p.tier === user?.subscription_tier);
+    if (!user || user.subscription_tier === "free" || !plan) return;
+    const key = `jobquick:purchase-reported:${user.id}:${user.subscription_tier}`;
+    try {
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, "1");
+    } catch {
+      // Storage unavailable. Reporting a duplicate is better than never
+      // reporting a sale at all.
+    }
+    trackPurchase(plan.price, plan.currency);
+  }, [user, billing]);
 
   const { register, handleSubmit, formState: { isSubmitting, isDirty } } = useForm<ProfileFormValues>({
     defaultValues: {

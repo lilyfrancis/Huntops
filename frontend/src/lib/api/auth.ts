@@ -7,6 +7,9 @@ export interface RegisterPayload {
   full_name: string;
   role: Exclude<UserRole, "admin">;
   company_name?: string;
+  /* Consent to marketing email, from an unticked box. Absent means no —
+     the server stamps the moment it was given, and only when it was. */
+  marketing_opt_in?: boolean;
   /* Job seekers choose their market and job family during signup, so the feed
      is already theirs the first time they open it. */
   preferences?: PreferencesUpdate;

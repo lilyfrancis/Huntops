@@ -14,6 +14,10 @@ class UserCreate(BaseModel):
     role: UserRole
     company_name: str | None = None
 
+    # Absent means no. Consent is something somebody does, not something a
+    # missing field implies.
+    marketing_opt_in: bool = False
+
     # Job seekers pick their market and job type during signup, so the feed is
     # already theirs the first time they see it. Optional so the API stays
     # usable without it, and so an employer registration doesn't carry a

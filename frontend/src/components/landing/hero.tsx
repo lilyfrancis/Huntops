@@ -13,7 +13,7 @@ const ARC = [
   { icon: Target, label: "Smart Job Matching", body: "Finds opportunities that match your skills, experience, and career goals, scores each role against your CV, and flags suspicious or potentially fake job postings." },
   { icon: FileText, label: "Tailored CV & Cover Letter", body: "Rewritten for the job, with a cover letter to match." },
   { icon: Send, label: "Automated Job Applications", body: "Automatically applies to multiple relevant jobs across job boards using a tailored CV and cover letter for each opportunity, saving you hours of work while you focus on what matters." },
-  { icon: MessageSquare, label: "Message Recruiters Directly", body: "Identifies the recruiter responsible for each job opening and sends a personalized, compelling pitch highlighting your skills, experience, and why you're the ideal candidate." },
+  { icon: MessageSquare, label: "Message Recruiters Directly", body: "On the Elite plan: identifies the recruiter responsible for each job opening and sends a personalized, compelling pitch highlighting your skills, experience, and why you're the ideal candidate." },
   { icon: Mic, label: "Interview ready", body: "Prepares you for success with realistic mock interviews, personalized feedback, and expert coaching to help you confidently secure the job offer." },
 ];
 
@@ -72,7 +72,7 @@ export function Hero() {
               JobQuick AI reads every opening across multiple job markets both local and international, scores it against your CV,
               rewrites the CV for the ones you want, and{" "}
               <strong className="font-semibold text-white">applies for you</strong> —
-              then messages the hiring manager directly.
+              then messages the hiring manager directly on Elite.
             </p>
           </Reveal>
 

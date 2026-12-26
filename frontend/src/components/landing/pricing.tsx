@@ -59,7 +59,11 @@ const PLANS = [
       "Everything in Pro",
       "Apply to as many jobs as your available credits allow.",
       "Hiring-manager lookup and direct messages",
-      "About 65 applications a month, at the best credit rate",
+      // Was "at the best credit rate". It is not: Pro is 300 credits and
+      // Elite 1,000, which works out the same per credit at the Naira
+      // prices and slightly worse at the dollar ones. A claim about money
+      // that a reader can check and disprove costs more than it buys.
+      "About 65 applications a month",
     ],
     cta: "Go Elite",
     featured: false,

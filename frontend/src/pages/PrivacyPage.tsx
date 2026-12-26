@@ -127,6 +127,14 @@ export function PrivacyPage() {
           and never touch our servers.
         </li>
         <li>
+          <strong>Meta (Facebook)</strong> — a measurement pixel on our public pages, so we can
+          tell which adverts bring people here. It records that a page was viewed, that an
+          account was created, that a first application was sent, and the value of a
+          subscription when one is bought. It is never told your name, your email, your CV, or
+          which jobs you looked at. Blocking third-party scripts in your browser stops it, and
+          nothing about the product changes if you do.
+        </li>
+        <li>
           <strong>Google</strong> — only for the Gmail connections described above.
         </li>
         <li>
