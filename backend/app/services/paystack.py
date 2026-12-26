@@ -65,19 +65,44 @@ def create_customer(*, email: str, full_name: str) -> str:
     return data["customer_code"]
 
 
+def _initialize_with_channels(payload: dict, channels: list[str]) -> str:
+    """Initialize a checkout, falling back if a channel is not enabled.
+
+    Paystack rejects the whole request when it is handed a channel the
+    account does not have switched on. That is the right error for a typo
+    and the wrong outcome for a customer: better a checkout that offers the
+    default methods than one that will not open. The rejection is logged by
+    name so the missing channel can be enabled in the dashboard.
+    """
+    try:
+        return _request("POST", "/transaction/initialize", json={**payload, "channels": channels})["authorization_url"]
+    except PaystackError as e:
+        if "channel" not in str(e).lower():
+            raise
+        logger.warning(
+            "Paystack rejected channels %s — falling back to the account's defaults. "
+            "Enable them under Settings > Payment channels. (%s)",
+            channels, e,
+        )
+        return _request("POST", "/transaction/initialize", json=payload)["authorization_url"]
+
+
 def initialize_transaction(*, email: str, plan_code: str, callback_url: str, metadata: dict) -> str:
     """Start a subscription checkout. Returns the hosted payment page URL.
 
     The amount is deliberately omitted: passing a plan code makes Paystack
     charge the plan's own amount, so the price lives in one place (the Paystack
     dashboard) instead of being duplicated here where it could drift.
+
+    Card only, by default. Renewing needs an authorisation that can be
+    charged again next month, and neither a bank transfer nor a USSD push
+    can be — the only other option is a direct-debit mandate, which is the
+    flow that asks for a BVN.
     """
-    data = _request(
-        "POST",
-        "/transaction/initialize",
-        json={"email": email, "plan": plan_code, "callback_url": callback_url, "metadata": metadata},
+    return _initialize_with_channels(
+        {"email": email, "plan": plan_code, "callback_url": callback_url, "metadata": metadata},
+        settings.paystack_subscription_channels,
     )
-    return data["authorization_url"]
 
 
 def initialize_charge(*, email: str, amount: float, callback_url: str, metadata: dict) -> str:
@@ -88,18 +113,16 @@ def initialize_charge(*, email: str, amount: float, callback_url: str, metadata:
     Paystack expects and the most common way to be out by a factor of a
     hundred.
     """
-    data = _request(
-        "POST",
-        "/transaction/initialize",
-        json={
+    return _initialize_with_channels(
+        {
             "email": email,
             "amount": int(round(amount * 100)),
             "currency": settings.BILLING_CURRENCY.upper(),
             "callback_url": callback_url,
             "metadata": metadata,
         },
+        settings.paystack_oneoff_channels,
     )
-    return data["authorization_url"]
 
 
 def verify_transaction(reference: str) -> dict:

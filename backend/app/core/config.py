@@ -226,6 +226,14 @@ class Settings(BaseSettings):
     CONCIERGE_SLA_HOURS: int = 24
 
     @property
+    def paystack_oneoff_channels(self) -> List[str]:
+        return [c.strip() for c in self.PAYSTACK_ONEOFF_CHANNELS.split(",") if c.strip()]
+
+    @property
+    def paystack_subscription_channels(self) -> List[str]:
+        return [c.strip() for c in self.PAYSTACK_SUBSCRIPTION_CHANNELS.split(",") if c.strip()]
+
+    @property
     def credit_packs(self) -> list[dict]:
         """Parsed top-up packs, cheapest first.
 
@@ -320,6 +328,29 @@ class Settings(BaseSettings):
     # the Paystack plans by hand; the currency is named so the dashboard can't
     # quietly report naira totals under a dollar sign.
     BILLING_CURRENCY: str = "USD"
+
+    # Which payment methods the hosted checkout offers, in this order.
+    #
+    # Unset, Paystack shows whatever the account has enabled in whatever
+    # order it likes — and on a Nigerian account that leads with "Pay with
+    # Bank", a direct-debit mandate that asks for a bank login, a phone
+    # number and a BVN. People close the page rather than hand that over to
+    # a product they signed up to ten minutes ago.
+    #
+    # A one-off top-up can be anything, because it is charged once.
+    # bank_transfer is Paystack's own: it issues a dedicated account number
+    # for that single payment and confirms it by webhook, so it costs
+    # nobody any reconciling. USSD matters in Nigeria, where plenty of
+    # people pay from a feature phone.
+    PAYSTACK_ONEOFF_CHANNELS: str = "card,bank_transfer,ussd"
+
+    # A subscription is different and card-only on purpose. Renewing needs
+    # an authorisation that can be charged again next month, and a transfer
+    # or a USSD push cannot be — only a card or a direct-debit mandate, and
+    # the mandate is the BVN flow this exists to avoid. Someone who will not
+    # give a card can still buy credit packs, which is the honest answer
+    # rather than a monthly plan that silently fails to renew.
+    PAYSTACK_SUBSCRIPTION_CHANNELS: str = "card"
     PRO_PRICE: float = 24.0
     ELITE_PRICE: float = 89.0
 
