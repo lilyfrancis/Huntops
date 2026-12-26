@@ -125,6 +125,17 @@ def initialize_charge(*, email: str, amount: float, callback_url: str, metadata:
     )
 
 
+def fetch_plan(plan_code: str) -> dict:
+    """A plan as Paystack holds it: amount in subunits, currency, interval.
+
+    The amount here is the one a card is actually charged. PRO_PRICE and
+    ELITE_PRICE only decide what the pricing page prints, so the two can
+    disagree without anything failing — and a page saying 75 beside a plan
+    that takes 7,500 is a chargeback, not a typo.
+    """
+    return _request("GET", f"/plan/{plan_code}")
+
+
 def verify_transaction(reference: str) -> dict:
     return _request("GET", f"/transaction/verify/{reference}")
 

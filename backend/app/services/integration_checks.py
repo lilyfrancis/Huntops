@@ -17,6 +17,7 @@ from dataclasses import dataclass
 import httpx
 
 from app.core.config import get_settings
+from app.services import paystack
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -385,6 +386,47 @@ def check_pricing_ladder() -> CheckResult:
     )
 
 
+def check_displayed_prices() -> CheckResult:
+    """Whether the price on the page is the price Paystack takes.
+
+    PRO_PRICE and ELITE_PRICE are display only: the charge comes from the
+    plan in the Paystack dashboard. So the two can drift apart silently,
+    and nothing in the product compares them — a page quoting 75 beside a
+    plan that charges 7,500 looks fine from every screen and is a
+    chargeback the first time somebody reads their bank statement.
+    """
+    tiers = [
+        ("Pro", settings.PAYSTACK_PLAN_PRO, settings.PRO_PRICE),
+        ("Elite", settings.PAYSTACK_PLAN_ELITE, settings.ELITE_PRICE),
+    ]
+    configured = [(name, code, shown) for name, code, shown in tiers if code]
+    if not configured or not settings.PAYSTACK_SECRET_KEY:
+        return _unconfigured(
+            "prices", "no Paystack plans are set, so nothing can be charged for a subscription"
+        )
+
+    wrong, checked = [], []
+    for name, code, shown in configured:
+        try:
+            plan = paystack.fetch_plan(code)
+        except Exception as e:
+            return CheckResult("prices", True, False, f"Could not read the {name} plan: {_readable(e)}")
+
+        # Paystack holds the amount in the currency's subunit — kobo, cents.
+        charged = (plan.get("amount") or 0) / 100
+        currency = (plan.get("currency") or "").upper()
+        checked.append(f"{name} {charged:,.2f} {currency}")
+        if abs(charged - shown) > 0.01 or currency != settings.BILLING_CURRENCY.upper():
+            wrong.append(
+                f"{name}: the page says {shown:,.2f} {settings.BILLING_CURRENCY.upper()} "
+                f"and Paystack charges {charged:,.2f} {currency}"
+            )
+
+    if wrong:
+        return CheckResult("prices", True, False, " · ".join(wrong))
+    return CheckResult("prices", True, True, f"Page matches Paystack: {', '.join(checked)}")
+
+
 CHECKS = {
     "anthropic": check_anthropic,
     "whatsapp": check_whatsapp,
@@ -392,6 +434,7 @@ CHECKS = {
     "smtp": check_smtp,
     "paystack": check_paystack,
     "pricing": check_pricing_ladder,
+    "prices": check_displayed_prices,
 }
 
 
