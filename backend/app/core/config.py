@@ -38,8 +38,8 @@ class Settings(BaseSettings):
     # exhausts in a week — and a plan you run out of in week one is a plan
     # people leave.
     FREE_TIER_CREDITS: int = 15        # one application, to see it land
-    PRO_TIER_CREDITS: int = 300        # about twenty
-    ELITE_TIER_CREDITS: int = 1000     # about sixty-five
+    PRO_TIER_CREDITS: int = 150        # about ten applications
+    ELITE_TIER_CREDITS: int = 600      # about forty applications
 
     # Paystack. Plan codes come from the Paystack dashboard; the *price* lives
     # on the plan there, never here, so the two can't drift apart.
@@ -209,7 +209,13 @@ class Settings(BaseSettings):
     # Amounts here are charged directly rather than read from a Paystack
     # plan, because these are one-off transactions and Paystack plans are
     # for recurring ones. Keep them in step with whatever you advertise.
-    CREDIT_PACKS: str = "starter:100:5000,plus:250:11000,pro:600:24000,bulk:1500:52500"
+    # Priced above every plan's per-credit rate, which is the only thing
+    # that makes a subscription worth buying. They used to undercut it:
+    # 100 credits for 5,000 is 50 a credit against Pro's 75, so the cheapest
+    # way to use the product was to never subscribe — while the wallet told
+    # people the opposite. The discount down the list is real (80 to 60) and
+    # stops short of Elite's rate.
+    CREDIT_PACKS: str = "starter:100:8000,plus:250:17500,pro:600:39000,bulk:1500:90000"
     # Tell an admin the moment work arrives. The queue only updates when
     # somebody opens it, and a request nobody knows about is a user watching
     # "queued" for a day.

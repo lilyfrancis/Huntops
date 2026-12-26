@@ -334,12 +334,64 @@ def _check_whatsapp_template() -> str:
     return f"Template '{name}' is approved in {want_language}."
 
 
+def check_pricing_ladder() -> CheckResult:
+    """Whether subscribing is actually cheaper per credit than topping up.
+
+    Not an integration, and here anyway, because this is the only page
+    anybody looks at before a launch and the fault is invisible everywhere
+    else. The credit packs, the plan prices and the plan grants are four
+    separate settings that nothing compares — and they drifted into a state
+    where Pro cost 75 a credit against 35 for the largest pack, while the
+    wallet told people a plan was the better rate. Nobody noticed for
+    months, because every screen was individually correct.
+
+    Prices are display-only strings to the rest of the app, so arithmetic on
+    them is only meaningful within one currency. That is fine: they are all
+    quoted in BILLING_CURRENCY.
+    """
+    packs = [p for p in settings.credit_packs if p["credits"] > 0]
+    plans = [
+        ("Pro", settings.PRO_PRICE, settings.PRO_TIER_CREDITS),
+        ("Elite", settings.ELITE_PRICE, settings.ELITE_TIER_CREDITS),
+    ]
+    priced = [(name, price / credits) for name, price, credits in plans if credits > 0]
+
+    if not packs or not priced:
+        return CheckResult(
+            name="pricing", configured=False, ok=None,
+            detail="Not configured — no credit packs or no plan grants to compare.",
+        )
+
+    cheapest_pack = min(p["price"] / p["credits"] for p in packs)
+    currency = settings.BILLING_CURRENCY
+    undercut = [f"{name} at {rate:,.2f}" for name, rate in priced if rate >= cheapest_pack]
+
+    if undercut:
+        return CheckResult(
+            name="pricing", configured=True, ok=False,
+            detail=(
+                f"A pack is cheaper per credit than a plan: the best pack is "
+                f"{cheapest_pack:,.2f} {currency} a credit against {', '.join(undercut)}. "
+                f"Buying credits beats subscribing, so there is no reason to subscribe."
+            ),
+        )
+
+    return CheckResult(
+        name="pricing", configured=True, ok=True,
+        detail=(
+            f"Plans lead: best plan {min(r for _n, r in priced):,.2f} {currency} a credit "
+            f"against {cheapest_pack:,.2f} for the best pack."
+        ),
+    )
+
+
 CHECKS = {
     "anthropic": check_anthropic,
     "whatsapp": check_whatsapp,
     "apollo": check_apollo,
     "smtp": check_smtp,
     "paystack": check_paystack,
+    "pricing": check_pricing_ladder,
 }
 
 
