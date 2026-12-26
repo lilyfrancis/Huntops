@@ -27,9 +27,11 @@ def pricing(monkeypatch):
     return _set
 
 
-def test_the_live_fault_is_caught(pricing):
-    """The exact numbers that were running: packs from 50 down to 35 a
-    credit, Pro at 75 and Elite at 50."""
+def test_a_pack_undercutting_a_plan_is_caught(pricing):
+    """Not a hypothetical. The billing page displayed "100 credits" and "500
+    credits" as hardcoded prose while the config granted 300 and 1,000 — so
+    reading the screen rather than the settings gives exactly these numbers,
+    and they are the shape this check exists to catch."""
     pricing("starter:100:5000,plus:250:11000,pro:600:24000,bulk:1500:52500",
             7500, 100, 25000, 500)
 
@@ -42,9 +44,9 @@ def test_the_live_fault_is_caught(pricing):
 
 
 def test_the_shipped_ladder_passes(pricing):
-    """Packs 80 down to 60, Pro 50, Elite 41.67."""
+    """Packs 80 down to 60, Pro 25, Elite 20.83."""
     pricing("starter:100:8000,plus:250:17500,pro:600:39000,bulk:1500:90000",
-            7500, 150, 25000, 600)
+            7500, 300, 25000, 1200)
 
     result = check_pricing_ladder()
 
@@ -55,7 +57,7 @@ def test_the_shipped_ladder_passes(pricing):
 def test_a_plan_merely_tying_the_best_pack_is_not_good_enough(pricing):
     """Equal rates give somebody no reason to commit to a month, which is
     the whole point of a subscription."""
-    pricing("bulk:1000:50000", 7500, 150, 25000, 500)  # pack 50, Elite 50
+    pricing("bulk:1000:50000", 7500, 300, 25000, 500)  # pack 50, Elite 50
 
     assert check_pricing_ladder().ok is False
 
@@ -63,7 +65,7 @@ def test_a_plan_merely_tying_the_best_pack_is_not_good_enough(pricing):
 def test_nothing_to_compare_is_not_a_failure(pricing):
     """An install with no packs configured is not misconfigured, and a red
     cross beside it would send somebody looking for a fault."""
-    pricing("", 7500, 150, 25000, 600)
+    pricing("", 7500, 300, 25000, 1200)
 
     result = check_pricing_ladder()
 
@@ -74,7 +76,7 @@ def test_nothing_to_compare_is_not_a_failure(pricing):
 def test_a_malformed_pack_does_not_crash_the_check(pricing):
     """A typo in an env var should cost one pack on a pricing page, not the
     admin health screen."""
-    pricing("broken,starter:100:8000", 7500, 150, 25000, 600)
+    pricing("broken,starter:100:8000", 7500, 300, 25000, 1200)
 
     assert check_pricing_ladder().ok is True
 

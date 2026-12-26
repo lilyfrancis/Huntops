@@ -38,8 +38,12 @@ class Settings(BaseSettings):
     # exhausts in a week — and a plan you run out of in week one is a plan
     # people leave.
     FREE_TIER_CREDITS: int = 15        # one application, to see it land
-    PRO_TIER_CREDITS: int = 150        # about ten applications
-    ELITE_TIER_CREDITS: int = 600      # about forty applications
+    PRO_TIER_CREDITS: int = 300        # about twenty applications
+    # 1,200 rather than 1,000 so Elite has a rate advantage over Pro and not
+    # only a bigger number. At the live prices they both worked out at 25 a
+    # credit, which gave somebody paying three times as much no better deal
+    # per credit — just more of it.
+    ELITE_TIER_CREDITS: int = 1200     # about eighty applications
 
     # Paystack. Plan codes come from the Paystack dashboard; the *price* lives
     # on the plan there, never here, so the two can't drift apart.
