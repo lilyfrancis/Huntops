@@ -28,8 +28,12 @@ interface ProfileFormValues {
    figure lives on the Paystack plan and a copy in here would eventually
    disagree with what the card is actually charged. */
 const TIER_COPY: Record<"pro" | "elite", { name: string; blurb: string }> = {
-  pro: { name: "Pro", blurb: "Geo-aware matching, interview practice, negotiation coach, 100 credits" },
-  elite: { name: "Elite", blurb: "Everything in Pro + Autopilot, 500 credits" },
+  // No credit figures here. They were written in as "100 credits" and "500
+  // credits", which is true only until somebody resizes a plan — and the
+  // landing page, which had its own copy, was already a year out of step.
+  // The count is appended from what the server says it grants.
+  pro: { name: "Pro", blurb: "Geo-aware matching, interview practice, negotiation coach" },
+  elite: { name: "Elite", blurb: "Everything in Pro + Autopilot" },
 };
 
 /* Ordered cheapest-first so a plan can be compared against the current one.
@@ -213,7 +217,9 @@ export function ProfilePage() {
                     {formatPrice(plan.price, plan.currency)}/mo
                   </span>
                 </div>
-                <p className="mb-3 text-xs text-ink-muted">{copy.blurb}</p>
+                <p className="mb-3 text-xs text-ink-muted">
+                  {copy.blurb}, {plan.credits.toLocaleString()} credits a month
+                </p>
                 <Button
                   size="sm"
                   variant={isCurrent ? "outline" : "solid"}

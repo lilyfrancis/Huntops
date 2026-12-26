@@ -28,6 +28,12 @@ function formatPrice(amount: number, currency: string): string {
   }
 }
 
+/* A marker swapped for the real number at render. The feature lists are
+   static prose and the credit figure is not — it is whatever the server
+   grants today, and writing it down is how the landing page came to promise
+   twenty applications on a plan that buys six. */
+const CREDITS_LINE = "__CREDITS__";
+
 const PLANS = [
   {
     name: "Free",
@@ -45,7 +51,9 @@ const PLANS = [
       "Everything in Free",
       "Mock interview simulator",
       "Negotiation coach",
-      "Enough credits for about 20 applications a month",
+      // Replaced at render with the real figure: these said 20 and 65 while
+      // the live plans granted 100 and 500 credits, which is 6 and 33.
+      CREDITS_LINE,
       "Priority digest placement",
     ],
     cta: "Go Pro",
@@ -59,11 +67,7 @@ const PLANS = [
       "Everything in Pro",
       "Apply to as many jobs as your available credits allow.",
       "Hiring-manager lookup and direct messages",
-      // Was "at the best credit rate". It is not: Pro is 300 credits and
-      // Elite 1,000, which works out the same per credit at the Naira
-      // prices and slightly worse at the dollar ones. A claim about money
-      // that a reader can check and disprove costs more than it buys.
-      "About 65 applications a month",
+      CREDITS_LINE,
     ],
     cta: "Go Elite",
     featured: false,
@@ -72,6 +76,11 @@ const PLANS = [
 
 export function Pricing() {
   const plans = usePrices();
+  const { data: costs } = useQuery({
+    queryKey: ["billing", "credit-costs"],
+    queryFn: billingApi.creditCosts,
+    retry: false,
+  });
 
   const priceFor = (tier: string): string => {
     const plan = plans?.find((p) => p.tier === tier);
@@ -80,6 +89,20 @@ export function Pricing() {
     if (tier === "free") return plan ? formatPrice(plan.price, plan.currency) : "$0";
     // Never guess at a number someone will be charged.
     return plan ? formatPrice(plan.price, plan.currency) : "—";
+  };
+
+  /* The applications figure, from the same two numbers the server already
+     sends. It was prose — "about 20 applications a month" — on a card whose
+     own header read "100 credits / month", so each card contradicted itself
+     by six applications to twenty. */
+  const applicationsFor = (tier: string): string => {
+    const credits = plans?.find((p) => p.tier === tier)?.credits;
+    const cost = costs?.concierge;
+    if (typeof credits !== "number" || !cost) return "Credits to apply with each month";
+    const n = Math.floor(credits / cost);
+    return n === 0
+      ? "Credits for unlocking listings"
+      : `Enough credits for about ${n} application${n === 1 ? "" : "s"} a month`;
   };
 
   const creditsFor = (tier: string): string => {
@@ -144,7 +167,7 @@ export function Pricing() {
                   {plan.features.map((feature) => (
                     <li key={feature} className="flex items-start gap-2.5 text-[0.98rem] leading-relaxed text-ink-muted">
                       <Check className="mt-0.5 h-4 w-4 shrink-0 text-good" strokeWidth={2} />
-                      {feature}
+                      {feature === CREDITS_LINE ? applicationsFor(plan.tier) : feature}
                     </li>
                   ))}
                 </ul>

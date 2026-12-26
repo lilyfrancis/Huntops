@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { billingApi, applicationsApi } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/hooks/use-auth";
+import { inApplications, planBeatsPacks } from "@/lib/plan-value";
 import type { CreditPack } from "@/lib/types";
 
 /** Roughly what a balance buys, in the thing people came here for.
@@ -14,12 +15,6 @@ import type { CreditPack } from "@/lib/types";
  * A number on its own is not information — nobody knows whether 240 is a
  * lot. What they want to know is how many jobs they can still act on.
  */
-function inApplications(credits: number, costPerApply: number): string {
-  const n = Math.floor(credits / costPerApply);
-  if (n === 0) return "not enough for an application";
-  return `about ${n} application${n === 1 ? "" : "s"}`;
-}
-
 function money(pack: CreditPack): string {
   try {
     return new Intl.NumberFormat(undefined, {
@@ -55,6 +50,14 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
     queryFn: applicationsApi.conciergeAllowance,
     enabled: open,
   });
+  // Needed only to decide whether the rate claim below is true, so it is
+  // fetched with the packs rather than on every page.
+  const { data: plans } = useQuery({
+    queryKey: ["billing", "plans"],
+    queryFn: billingApi.plans,
+    enabled: open,
+    retry: false,
+  });
 
   const buy = useMutation({
     mutationFn: (code: string) => billingApi.buyCredits(code),
@@ -68,6 +71,7 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
 
   const applyCost = costs?.credit_cost ?? 15;
   const unlockCost = costs?.unlock_credit_cost ?? 5;
+  const betterOnAPlan = planBeatsPacks(plans, packs);
   const best = packs?.length
     ? packs.reduce((a, b) => (a.price / a.credits <= b.price / b.credits ? a : b))
     : null;
@@ -143,8 +147,15 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
             {open && !packs && <p className="text-sm text-ink-faint">Loading packs…</p>}
           </div>
 
+          {/* The rate claim is made only when the arithmetic supports it.
+              It was asserted outright, and on the live numbers it is false:
+              Pro is 100 credits for the price of two hundred bought in a
+              pack. A pricing claim a reader can disprove with a calculator
+              is worth less than saying nothing. */}
           <p className="mt-3 text-xs text-ink-faint">
-            A plan gives you credits every month at a better rate than buying a pack at a time.{" "}
+            {betterOnAPlan
+              ? "A plan gives you credits every month at a better rate than buying a pack at a time. "
+              : "A plan tops you up every month automatically, and adds matching, interview practice and outreach. "}
             <a href="/app/profile" className="text-violet underline">
               See plans
             </a>
