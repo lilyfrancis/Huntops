@@ -16,6 +16,7 @@ from app.models.enums import SubscriptionTier
 from app.models.credit_ledger import CreditLedgerEntry
 from app.models.user import User
 from app.services import paystack
+from app.services import credits as credits_service
 from app.services.credits import adjust_credits
 from app.services import tier_passes
 
@@ -351,7 +352,7 @@ def _grant_credit_pack(db: Session, user: User, data: dict) -> None:
         return
 
     adjust_credits(
-        db, user, action=action, amount=credits, valid_days=settings.CREDIT_VALIDITY_DAYS
+        db, user, action=action, amount=credits, valid_days=credits_service.validity_for(credits)
     )
     db.commit()
     logger.info("Granted %d credits to user=%s for %s", credits, user.id, reference)

@@ -238,3 +238,55 @@ def test_the_page_is_told_how_long_credits_last(client):
     body = client.get("/api/billing/credit-costs").json()
 
     assert body["validity_days"] == settings.CREDIT_VALIDITY_DAYS
+
+
+# ---------- a bigger balance gets longer to spend it ----------
+
+def test_a_small_grant_gets_the_short_window():
+    assert credits.validity_for(100) == settings.CREDIT_VALIDITY_DAYS
+
+
+def test_a_large_grant_gets_the_long_window():
+    """A flat window makes the largest pack the one most likely to lapse
+    part-spent, which is the opposite of what a volume discount is for: the
+    1,500 pack is a hundred applications, more than three a day for a
+    month."""
+    assert credits.validity_for(1500) == settings.CREDIT_VALIDITY_DAYS_LARGE
+    assert settings.CREDIT_VALIDITY_DAYS_LARGE > settings.CREDIT_VALIDITY_DAYS
+
+
+def test_the_threshold_itself_counts_as_large():
+    assert credits.validity_for(settings.LARGE_CREDIT_PACK_FROM) == settings.CREDIT_VALIDITY_DAYS_LARGE
+    assert credits.validity_for(settings.LARGE_CREDIT_PACK_FROM - 1) == settings.CREDIT_VALIDITY_DAYS
+
+
+def test_turning_expiry_off_turns_it_off_for_every_size(monkeypatch):
+    """Zero has to mean zero, including on the branch that would otherwise
+    hand out the longer window."""
+    monkeypatch.setattr(settings, "CREDIT_VALIDITY_DAYS", 0)
+
+    assert credits.validity_for(50) == 0
+    assert credits.validity_for(5000) == 0
+
+
+def test_a_big_pack_bought_for_real_carries_the_long_window(db_session, user):
+    billing.handle_charge_success(db_session, {
+        "reference": "big_1",
+        "customer": {"email": user.email},
+        "metadata": {"user_id": str(user.id), "credits": 1500, "pack": "bulk"},
+    })
+
+    gap = as_utc(user.credits_expire_at) - utcnow()
+    assert gap > timedelta(days=settings.CREDIT_VALIDITY_DAYS + 1)
+
+
+def test_each_pack_says_its_own_window(client):
+    """A buyer should read the answer on the button they are about to
+    press, not work it out from a rule and a threshold."""
+    packs = client.get("/api/billing/credit-packs").json()
+
+    assert packs
+    for pack in packs:
+        assert pack["validity_days"] == credits.validity_for(pack["credits"])
+    # And the two windows are actually in use across the range on offer.
+    assert len({p["validity_days"] for p in packs}) > 1

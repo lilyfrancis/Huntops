@@ -85,6 +85,7 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
   const applyCost = costs?.credit_cost ?? 15;
   const unlockCost = costs?.unlock_credit_cost ?? 5;
   const validityDays = creditCosts?.validity_days ?? 0;
+  const validityLarge = creditCosts?.validity_days_large ?? validityDays;
 
   // Stated wherever the balance is, because the date is half of what a
   // balance is worth. Null means this one does not expire, which is true of
@@ -157,9 +158,11 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
           <DialogDescription>
             Credits are how you act on a job: {unlockCost} to see one in full, {applyCost} to have us
             apply for you.{" "}
-            {validityDays > 0
-              ? `Credits last ${validityDays} days from the day you get them, and buying more extends the whole balance.`
-              : "Nothing expires."}
+            {validityDays <= 0
+              ? "Nothing expires."
+              : validityLarge > validityDays
+                ? `Credits last ${validityDays} days, or ${validityLarge} on the larger packs. Buying more extends the whole balance.`
+                : `Credits last ${validityDays} days from the day you get them, and buying more extends the whole balance.`}
           </DialogDescription>
 
           <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-2 p-4">
@@ -192,7 +195,7 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
                   </p>
                   <p className="text-xs text-ink-muted">
                   {inApplications(pack.credits, applyCost)}
-                  {validityDays > 0 && ` · usable for ${validityDays} days`}
+                  {pack.validity_days > 0 && ` · usable for ${pack.validity_days} days`}
                 </p>
                 </div>
                 <span className="shrink-0 text-sm font-bold text-ink">{money(pack)}</span>

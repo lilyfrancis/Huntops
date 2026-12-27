@@ -114,9 +114,11 @@ export function Pricing() {
      meets until they have paid is the kind that gets disputed. */
   const validityNote = (): string | null => {
     const days = costs?.validity_days ?? 0;
-    return days > 0
-      ? `Credits last ${days} days from the day you get them. Buying more extends the whole balance.`
-      : null;
+    const large = costs?.validity_days_large ?? days;
+    if (days <= 0) return null;
+    return large > days
+      ? `Credits last ${days} days, or ${large} on the larger top-up packs. Buying more extends the whole balance.`
+      : `Credits last ${days} days from the day you get them. Buying more extends the whole balance.`;
   };
 
   /* "a month" beside something that does not renew is a promise broken

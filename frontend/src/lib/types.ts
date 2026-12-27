@@ -394,6 +394,8 @@ export interface CreditCosts {
   /** How long a credit stays usable, in days. Zero means they do not
    *  expire. */
   validity_days: number;
+  /** The longer window, for the larger packs. */
+  validity_days_large: number;
 }
 
 export interface SubscriptionStatus {
@@ -417,6 +419,8 @@ export interface CreditPack {
   credits: number;
   price: number;
   currency: string;
+  /** This pack's own window, in days. Zero means it does not expire. */
+  validity_days: number;
 }
 
 export interface ConciergeAllowance {

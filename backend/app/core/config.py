@@ -383,9 +383,23 @@ class Settings(BaseSettings):
     # which is the model this market already understands — and it rewards
     # topping up rather than punishing it.
     #
+    # Thirty days matches the plan period, so a bought top-up and a plan's
+    # own allowance run out together rather than leaving a straggling
+    # balance behind that belongs to no period at all.
+    #
     # Zero means credits never expire, which is what the product promised
     # before this existed.
-    CREDIT_VALIDITY_DAYS: int = 90
+    CREDIT_VALIDITY_DAYS: int = 30
+
+    # The longer window, and the size from which it applies.
+    #
+    # A flat thirty days is the wrong shape for a volume discount: the
+    # largest pack is a hundred applications, which is more than three a day
+    # every day for a month, so the pack that costs the most is the one most
+    # likely to be partly thrown away. Buying more credits should not mean
+    # buying a harder deadline.
+    CREDIT_VALIDITY_DAYS_LARGE: int = 60
+    LARGE_CREDIT_PACK_FROM: int = 500
     PRO_PRICE: float = 24.0
     ELITE_PRICE: float = 89.0
 

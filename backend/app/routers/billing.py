@@ -23,6 +23,7 @@ from app.schemas.billing import (
     SubscriptionStatusOut,
 )
 from app.services import billing as billing_service
+from app.services import credits as credits_service
 from app.services import tier_passes
 from app.services.paystack import PaystackError
 
@@ -112,6 +113,7 @@ def credit_costs() -> CreditCostsOut:
         tailor=settings.TAILOR_CREDIT_COST,
         concierge=settings.CONCIERGE_CREDIT_COST,
         validity_days=settings.CREDIT_VALIDITY_DAYS,
+        validity_days_large=settings.CREDIT_VALIDITY_DAYS_LARGE,
     )
 
 
@@ -204,7 +206,14 @@ async def paystack_webhook(request: Request, db: Session = Depends(get_db)) -> d
 def list_credit_packs() -> list[CreditPackOut]:
     """Public, like /plans: the price of more credits is part of deciding
     whether to subscribe, so it cannot sit behind a login."""
-    return [CreditPackOut(**pack, currency=settings.BILLING_CURRENCY) for pack in settings.credit_packs]
+    return [
+        CreditPackOut(
+            **pack,
+            currency=settings.BILLING_CURRENCY,
+            validity_days=credits_service.validity_for(pack["credits"]),
+        )
+        for pack in settings.credit_packs
+    ]
 
 
 @router.post("/buy-credits", response_model=CheckoutSessionOut)

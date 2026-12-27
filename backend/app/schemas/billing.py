@@ -65,11 +65,19 @@ class CreditCostsOut(BaseModel):
     # are both terms of the same purchase, and a page that can render one
     # without the other will.
     validity_days: int
+    # The longer window, for the larger packs. Both are served because the
+    # pricing table has to state the rule without having the pack list in
+    # front of it.
+    validity_days_large: int
 
 
 class CreditPackOut(BaseModel):
     code: str
     credits: int
+    # This pack's own window, rather than the rule and a threshold for the
+    # page to apply itself. A buyer should read the answer on the button
+    # they are about to press, not work it out.
+    validity_days: int
     price: float
     currency: str
 

@@ -17,6 +17,21 @@ settings = get_settings()
 EXPIRY_ACTION = "credits_expired"
 
 
+def validity_for(amount: int) -> int:
+    """How many days a grant of this size stays usable.
+
+    Bigger balances get longer, because the time needed to spend one scales
+    with it. A flat window would make the largest pack the one most likely
+    to lapse part-spent, which is the opposite of what a volume discount is
+    meant to do.
+    """
+    if settings.CREDIT_VALIDITY_DAYS <= 0:
+        return 0
+    if amount >= settings.LARGE_CREDIT_PACK_FROM:
+        return settings.CREDIT_VALIDITY_DAYS_LARGE
+    return settings.CREDIT_VALIDITY_DAYS
+
+
 def can_afford(user: User, cost: int) -> bool:
     """Whether this action may go ahead.
 

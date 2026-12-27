@@ -461,6 +461,7 @@ def test_the_action_costs_are_public(client):
         # what one costs, so it is served with them rather than discovered
         # in the wallet after paying.
         "validity_days": settings.CREDIT_VALIDITY_DAYS,
+        "validity_days_large": settings.CREDIT_VALIDITY_DAYS_LARGE,
     }
 
 

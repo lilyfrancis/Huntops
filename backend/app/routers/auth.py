@@ -21,6 +21,7 @@ from app.models.enums import UserRole
 from app.models.user import User
 from app.models.user_preference import UserPreference
 from app.schemas.user import AccessTokenOut, RefreshRequest, TokenPair, UserCreate, UserLogin, UserOut
+from app.services import credits as credits_service
 from app.services.credits import adjust_credits
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -96,7 +97,7 @@ def register(request: Request, payload: UserCreate, db: Session = Depends(get_db
 
     adjust_credits(
         db, user, action="signup_bonus", amount=settings.FREE_TIER_CREDITS,
-        valid_days=settings.CREDIT_VALIDITY_DAYS,
+        valid_days=credits_service.validity_for(settings.FREE_TIER_CREDITS),
     )
 
     db.commit()
