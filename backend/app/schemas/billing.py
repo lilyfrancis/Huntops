@@ -1,3 +1,4 @@
+from datetime import datetime
 from pydantic import BaseModel
 
 from app.models.enums import SubscriptionTier
@@ -23,6 +24,12 @@ class PlanOut(BaseModel):
     # Sent for the same reason the price is: the landing page had its own
     # copy of these and they went stale the moment the plans were resized.
     credits: int
+    # Whether buying this grants a fixed stretch of days that then runs out,
+    # rather than a subscription that renews. The page has to say which:
+    # "a month" beside something that will not renew is a promise broken
+    # thirty days later, by which time nobody remembers what they were told.
+    renews: bool
+    pass_days: int
 
 
 class SubscriptionStatusOut(BaseModel):
@@ -31,6 +38,9 @@ class SubscriptionStatusOut(BaseModel):
     # cancelled but whose paid period hasn't run out yet — in that state there
     # is nothing left to manage, so the UI must not offer to manage it.
     has_subscription: bool
+    # When a one-off pass runs out. Null on a free account and on a real
+    # subscription, neither of which ends on a date known in advance.
+    tier_expires_at: datetime | None = None
     currency: str
     # Served rather than hardcoded in the UI: the real price lives on the
     # Paystack plan, and a figure duplicated in the React tree is a figure

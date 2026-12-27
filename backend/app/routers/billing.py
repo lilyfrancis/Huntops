@@ -23,6 +23,7 @@ from app.schemas.billing import (
     SubscriptionStatusOut,
 )
 from app.services import billing as billing_service
+from app.services import tier_passes
 from app.services.paystack import PaystackError
 
 logger = logging.getLogger(__name__)
@@ -37,8 +38,14 @@ def create_checkout_session(
     db: Session = Depends(get_db),
 ) -> CheckoutSessionOut:
     try:
-        url = billing_service.create_checkout_session(db, current_user, payload.tier)
-    except billing_service.PlanNotConfiguredError as e:
+        # One entry point for "buy this tier", so the UI does not have to
+        # know which of the two we can currently take money through — and
+        # switching back to subscriptions is a setting, not a deploy.
+        if settings.BILLING_SELL_PASSES:
+            url = billing_service.buy_tier_pass(db, current_user, payload.tier)
+        else:
+            url = billing_service.create_checkout_session(db, current_user, payload.tier)
+    except (billing_service.PlanNotConfiguredError, billing_service.PassNotAvailableError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except PaystackError as e:
         logger.error("Paystack checkout failed for user=%s: %s", current_user.id, e)
@@ -76,10 +83,18 @@ def _plans() -> list[PlanOut]:
             price=price,
             currency=settings.BILLING_CURRENCY,
             credits=credits[tier],
+            renews=not settings.BILLING_SELL_PASSES,
+            pass_days=tier_passes.PASS_DAYS,
             # A tier with no plan code cannot be bought, so the UI must not
             # offer a button that would only ever return a 400. Free needs
-            # no code — signing up is how you get it.
-            available=tier is SubscriptionTier.free or bool(plan_codes.get(tier)),
+            # no code — signing up is how you get it. A pass is a one-off
+            # charge and needs no plan on Paystack at all, so when passes
+            # are what we sell, a price is the only requirement.
+            available=(
+                tier is SubscriptionTier.free
+                or (settings.BILLING_SELL_PASSES and price > 0)
+                or bool(plan_codes.get(tier))
+            ),
         )
         for tier, price in prices.items()
     ]
@@ -104,6 +119,15 @@ def subscription_status(current_user: User = Depends(get_current_user)) -> Subsc
     return SubscriptionStatusOut(
         tier=current_user.subscription_tier,
         has_subscription=bool(current_user.paystack_subscription_code),
+        # Normalised rather than served as stored: a timestamp that reaches
+        # a browser without an offset is read as local time, which on the
+        # last day of a pass is the difference between it looking live and
+        # looking finished.
+        tier_expires_at=(
+            tier_passes.as_utc(current_user.tier_expires_at)
+            if current_user.tier_expires_at
+            else None
+        ),
         currency=settings.BILLING_CURRENCY,
         # What this user could move to, which is not the same list as the
         # public pricing table: Free is a row on that table and never an

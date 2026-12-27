@@ -102,9 +102,19 @@ export function Pricing() {
     const cost = costs?.concierge;
     if (typeof credits !== "number" || !cost) return "Credits to apply with each month";
     const n = Math.floor(credits / cost);
+    const plan = plans?.find((p) => p.tier === tier);
+    const per = plan && !plan.renews ? `every ${plan.pass_days} days` : "a month";
     return n === 0
       ? "Credits for unlocking listings"
-      : `Enough credits for about ${n} application${n === 1 ? "" : "s"} a month`;
+      : `Enough credits for about ${n} application${n === 1 ? "" : "s"} ${per}`;
+  };
+
+  /* "a month" beside something that does not renew is a promise broken
+     thirty days later, by which time nobody remembers being told. */
+  const periodFor = (tier: string, fallback: string): string => {
+    const plan = plans?.find((p) => p.tier === tier);
+    if (!plan || plan.renews || tier === "free") return fallback;
+    return `/ ${plan.pass_days} days`;
   };
 
   const creditsFor = (tier: string): string => {
@@ -115,9 +125,8 @@ export function Pricing() {
     // for the length of a rollout is a worse bug than a missing line.
     const credits = plan?.credits;
     if (typeof credits !== "number") return "";
-    return tier === "free"
-      ? `${credits} credits to start`
-      : `${credits.toLocaleString()} credits / month`;
+    if (tier === "free") return `${credits} credits to start`;
+    return `${credits.toLocaleString()} credits ${plan?.renews === false ? `/ ${plan.pass_days} days` : "/ month"}`;
   };
 
   return (
@@ -158,7 +167,9 @@ export function Pricing() {
                 <CardTitle className="t-h3">{plan.name}</CardTitle>
                 <div className="mt-2 flex items-baseline gap-1">
                   <span className="text-[clamp(2.4rem,3vw,3.4rem)] font-bold leading-none text-ink">{priceFor(plan.tier)}</span>
-                  <span className="text-sm text-ink-muted">{plan.cadence}</span>
+                  <span className="text-sm text-ink-muted">
+                    {periodFor(plan.tier, plan.cadence)}
+                  </span>
                 </div>
                 <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-ink-faint">
                   {creditsFor(plan.tier)}

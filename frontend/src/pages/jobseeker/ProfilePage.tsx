@@ -204,6 +204,22 @@ export function ProfilePage() {
           </div>
           <Badge tone={user.subscription_tier === "elite" ? "accent" : "neutral"}>{user.subscription_tier}</Badge>
         </CardHeader>
+        {billing?.tier_expires_at && (
+          /* A pass that quietly stops working is the worst version of this.
+             The date is the whole deal, so it is stated before the cards
+             rather than left for somebody to discover on the day. */
+          <p className="px-6 pb-2 text-xs text-ink-muted">
+            Your {user.subscription_tier} access runs until{" "}
+            <strong className="text-ink">
+              {new Date(billing.tier_expires_at).toLocaleDateString(undefined, {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}
+            </strong>
+            . Buying again adds to what is left — you lose nothing by renewing early.
+          </p>
+        )}
         <CardContent className="grid gap-3 sm:grid-cols-2">
           {(billing?.plans ?? []).map((plan) => {
             const copy = TIER_COPY[plan.tier as "pro" | "elite"];
@@ -214,11 +230,13 @@ export function ProfilePage() {
                 <div className="mb-1 flex items-baseline justify-between">
                   <span className="font-mono text-sm font-semibold text-ink">{copy.name}</span>
                   <span className="font-mono text-sm text-accent-strong">
-                    {formatPrice(plan.price, plan.currency)}/mo
+                    {formatPrice(plan.price, plan.currency)}
+                    {plan.renews ? "/mo" : ` / ${plan.pass_days} days`}
                   </span>
                 </div>
                 <p className="mb-3 text-xs text-ink-muted">
-                  {copy.blurb}, {plan.credits.toLocaleString()} credits a month
+                  {copy.blurb}, {plan.credits.toLocaleString()} credits
+                  {plan.renews ? " a month" : ` for ${plan.pass_days} days`}
                 </p>
                 <Button
                   size="sm"

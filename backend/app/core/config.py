@@ -362,6 +362,18 @@ class Settings(BaseSettings):
     # two that can actually renew, and card appears on its own the day
     # Paystack activates it, with nothing here to change.
     PAYSTACK_SUBSCRIPTION_CHANNELS: str = "card,bank"
+
+    # Sell plans as one-off thirty-day passes rather than subscriptions.
+    #
+    # On by default because a subscription needs a card or a direct-debit
+    # mandate, and an account whose card channel is not live for processing
+    # can offer only the mandate, which asks a first-time customer for a
+    # bank login and a BVN. A one-off charge takes a bank transfer or USSD,
+    # so a pass can be sold where a subscription cannot be.
+    #
+    # Set it false once card payments work: nothing else changes, and real
+    # subscriptions resume with their automatic renewal.
+    BILLING_SELL_PASSES: bool = True
     PRO_PRICE: float = 24.0
     ELITE_PRICE: float = 89.0
 

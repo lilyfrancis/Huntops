@@ -17,6 +17,7 @@ from app.models.credit_ledger import CreditLedgerEntry
 from app.models.user import User
 from app.services import paystack
 from app.services.credits import adjust_credits
+from app.services import tier_passes
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -173,10 +174,12 @@ def handle_charge_success(db: Session, data: dict) -> None:
         return
 
     plan = data.get("plan")
-    # A one-off charge (no plan) is not a renewal — but it may be a credit
-    # top-up, which is the other thing a card gets charged for here.
+    # A one-off charge (no plan) is not a renewal. It is either a credit
+    # top-up or thirty days of a plan, and the metadata we sent at checkout
+    # says which — a pass carries a tier, a top-up carries a credit count.
     if not isinstance(plan, dict):
-        _grant_credit_pack(db, user, data)
+        if not _grant_tier_pass(db, user, data):
+            _grant_credit_pack(db, user, data)
         return
 
     tier = _tier_for_plan_code(plan.get("plan_code"))
@@ -184,6 +187,100 @@ def handle_charge_success(db: Session, data: dict) -> None:
         return
 
     _set_tier(db, user, tier, credit_action=f"paystack_renewal:{tier.value}")
+
+
+class PassNotAvailableError(Exception):
+    pass
+
+
+def tier_prices() -> dict[SubscriptionTier, float]:
+    return {
+        SubscriptionTier.pro: settings.PRO_PRICE,
+        SubscriptionTier.elite: settings.ELITE_PRICE,
+    }
+
+
+def buy_tier_pass(db: Session, user: User, tier: SubscriptionTier) -> str:
+    """Checkout URL for thirty days of a plan, charged once.
+
+    One-off rather than a subscription so that the payment methods an
+    account can actually take — bank transfer, USSD — are available. See
+    tier_passes for why that matters.
+
+    Like a credit pack, the price and the length ride in the metadata rather
+    than being looked up again at webhook time: somebody gets the deal they
+    were shown, not whatever the config says by the time they finish paying.
+    """
+    price = tier_prices().get(tier)
+    if price is None:
+        raise PassNotAvailableError(f"There is no pass for the {tier.value} tier")
+
+    return paystack.initialize_charge(
+        email=user.email,
+        amount=price,
+        callback_url=f"{settings.FRONTEND_URL}/app/profile?pass=processing",
+        metadata={
+            "user_id": str(user.id),
+            "tier": tier.value,
+            "pass_days": tier_passes.PASS_DAYS,
+        },
+    )
+
+
+def _grant_tier_pass(db: Session, user: User, data: dict) -> bool:
+    """Apply a paid pass. Returns whether this charge was one.
+
+    False means "not a pass, try the other handler" — it does not mean the
+    grant failed. A charge that is a pass but cannot be granted returns True
+    regardless, so that a malformed one is never silently retried as a
+    credit top-up and paid out twice in a different currency of value.
+    """
+    metadata = data.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        return False
+
+    raw = str(metadata.get("tier") or "").strip()
+    if not raw:
+        return False
+    try:
+        tier = SubscriptionTier(raw)
+    except ValueError:
+        logger.error("Charge for user=%s named an unknown tier %r; not granting", user.id, raw)
+        return True
+    if tier == SubscriptionTier.free:
+        logger.error("Charge for user=%s was for the free tier; not granting", user.id)
+        return True
+
+    reference = str(data.get("reference") or "").strip()
+    if not reference:
+        logger.error("Pass charge for user=%s had no reference; not granting", user.id)
+        return True
+
+    # Paystack retries any webhook it did not get a 200 for, and can deliver
+    # the same event twice unprompted. The ledger is already an immutable
+    # record of every grant, so the reference is written into it and checked
+    # here rather than kept in a second table that could disagree with it.
+    action = f"paystack_pass:{reference}"
+    already = (
+        db.query(CreditLedgerEntry.id)
+        .filter(CreditLedgerEntry.user_id == user.id, CreditLedgerEntry.action == action)
+        .first()
+    )
+    if already:
+        logger.info("Pass %s already granted to user=%s; ignoring replay", reference, user.id)
+        return True
+
+    try:
+        days = int(metadata.get("pass_days") or tier_passes.PASS_DAYS)
+    except (TypeError, ValueError):
+        days = tier_passes.PASS_DAYS
+    days = max(1, min(days, 366))
+
+    until = tier_passes.extend(user, tier, days=days)
+    adjust_credits(db, user, action=action, amount=tier_credits()[tier])
+    db.commit()
+    logger.info("Granted %s pass to user=%s until %s (%s)", tier.value, user.id, until, reference)
+    return True
 
 
 class PackNotFoundError(Exception):

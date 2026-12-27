@@ -5,6 +5,8 @@ import hashlib
 import hmac
 import json
 import uuid
+
+import pytest
 from unittest.mock import patch
 
 from app.core.config import get_settings
@@ -14,6 +16,19 @@ from app.models.user import User
 from app.services import billing as billing_service
 from app.services.paystack import PaystackError
 from tests.conftest import auth_headers, register_user
+
+@pytest.fixture(autouse=True)
+def _sell_subscriptions(monkeypatch):
+    """This module is about the subscription path.
+
+    Plans are sold as one-off passes by default, because a subscription
+    needs a card or a direct-debit mandate and not every Paystack account
+    can take either. The subscription code is still what runs once card
+    payments work, so it is still tested — it just has to say so rather
+    than rely on a default that has since changed. The pass path has its
+    own module.
+    """
+    monkeypatch.setattr(settings, "BILLING_SELL_PASSES", False)
 
 
 # Read rather than restated, so repricing is one line and not a test sweep.

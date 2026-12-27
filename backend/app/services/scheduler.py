@@ -309,6 +309,10 @@ def start_scheduler() -> BackgroundScheduler | None:
     # which is most of the SLA spent before the first reminder.
     _scheduler.add_job(_run_concierge_backlog, "cron", hour="9,16", minute=0, id="concierge_backlog")
 
+    # Before the digest, so a lapsed account does not get one more paid
+    # morning on its way out.
+    _scheduler.add_job(_run_expire_passes, "cron", hour=6, minute=50, id="expire_tier_passes")
+
     if _scheduler.get_jobs():
         _scheduler.start()
         logger.info("Scheduler started with %d job(s)", len(_scheduler.get_jobs()))
@@ -317,6 +321,28 @@ def start_scheduler() -> BackgroundScheduler | None:
         # long enough for an orchestrator to decide it had failed.
         _scheduler.add_job(catch_up, id="startup_catch_up")
     return _scheduler
+
+
+def _run_expire_passes() -> None:
+    """Drop thirty-day passes that have run out.
+
+    Anyone still using the product has their pass checked on every request,
+    so this is for the accounts nobody signs into: without it they keep a
+    paid tier for good, and go on receiving a paid digest and paid autopilot
+    runs long after the month they bought ended.
+    """
+    from app.db.base import SessionLocal
+    from app.services import tier_passes
+
+    db = SessionLocal()
+    try:
+        count = tier_passes.expire_all_due(db)
+        if count:
+            logger.info("Expired %d tier pass(es)", count)
+    except Exception:
+        logger.exception("Expiring tier passes failed")
+    finally:
+        db.close()
 
 
 def _run_pending_resume_parses() -> None:

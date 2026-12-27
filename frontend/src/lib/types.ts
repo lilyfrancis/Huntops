@@ -364,6 +364,10 @@ export interface Plan {
      would only ever return a 400, so don't offer the button. */
   available: boolean;
   credits: number;
+  /** False when buying this grants a fixed stretch of days that then runs
+   *  out, rather than a subscription that renews by itself. */
+  renews: boolean;
+  pass_days: number;
 }
 
 /** The state of a user's WhatsApp, which has four cases the UI must tell
@@ -392,6 +396,9 @@ export interface SubscriptionStatus {
      paid period hasn't ended — there is nothing left to manage in that state. */
   has_subscription: boolean;
   currency: string;
+  /** When a one-off pass runs out. Null on a free account and on a real
+   *  subscription, neither of which ends on a date known in advance. */
+  tier_expires_at: string | null;
   plans: Plan[];
 }
 

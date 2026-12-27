@@ -90,6 +90,16 @@ class User(Base):
     is_suspended: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     paystack_customer_code: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    # When a tier was bought as a one-off pass rather than a subscription,
+    # this is when it lapses. Null means the tier does not expire on its own:
+    # free accounts, and real Paystack subscriptions, which end by webhook.
+    #
+    # Passes exist because card payments are not live on every Paystack
+    # account, and a subscription needs a card (or a direct-debit mandate,
+    # which asks for a BVN). A one-off charge takes a bank transfer or USSD,
+    # which work, so a plan can be sold as thirty days at a time.
+    tier_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     paystack_subscription_code: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Paystack hands out this token exactly once, on the subscription.create

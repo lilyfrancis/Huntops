@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.db.base import get_db
 from app.models.enums import UserRole
 from app.models.user import User
+from app.services import tier_passes
 
 settings = get_settings()
 security = HTTPBearer()
@@ -125,6 +126,11 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     if user.is_suspended:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account suspended")
+    # A thirty-day pass has to stop working the moment it runs out, not
+    # whenever a nightly sweep next happens to run. Checking it here, where
+    # every authenticated request already loads the row, means no endpoint
+    # can read a stale tier by forgetting to ask.
+    tier_passes.expire_if_due(db, user)
     return user
 
 
