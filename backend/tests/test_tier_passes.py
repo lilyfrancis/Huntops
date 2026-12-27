@@ -353,3 +353,43 @@ def test_a_lapsed_pass_is_gone_by_the_next_request(client, db_session, monkeypat
 
     assert body["tier"] == "free"
     assert body["tier_expires_at"] is None
+
+
+# ---------- coming back from Paystack ----------
+
+def test_every_checkout_returns_with_a_marker_the_page_listens_for(db_session, user, monkeypatch):
+    """The profile page shows the "payment received" notice and re-checks
+    entitlement off a query marker. It listened for ?billing only, while a
+    pass returned ?pass and a top-up ?credits — so the two paths that
+    actually take money landed on a page that said nothing had happened,
+    and never refreshed, so the Purchase pixel event had no new data to
+    fire on.
+
+    The page now accepts all three. This pins the set: a fourth marker
+    added here without teaching the page about it fails rather than
+    silently breaking a payment confirmation.
+    """
+    KNOWN = {"pass", "billing", "credits"}
+    seen = []
+
+    monkeypatch.setattr(
+        billing.paystack, "initialize_charge",
+        lambda **kw: seen.append(kw["callback_url"]) or "https://x.test",
+    )
+    monkeypatch.setattr(
+        billing.paystack, "initialize_transaction",
+        lambda **kw: seen.append(kw["callback_url"]) or "https://x.test",
+    )
+    monkeypatch.setattr(billing.paystack, "create_customer", lambda **kw: "CUS_x")
+    monkeypatch.setattr(settings, "PAYSTACK_PLAN_PRO", "PLN_pro")
+
+    billing.buy_tier_pass(db_session, user, SubscriptionTier.pro)
+    billing.create_checkout_session(db_session, user, SubscriptionTier.pro)
+    billing.buy_credits(db_session, user, settings.credit_packs[0]["code"])
+
+    assert len(seen) == 3
+    for url in seen:
+        query = url.split("?", 1)[1]
+        key, _, value = query.partition("=")
+        assert value == "processing", url
+        assert key in KNOWN, f"{key} is not a marker the profile page listens for"

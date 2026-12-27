@@ -64,17 +64,42 @@ export function ProfilePage() {
 
   /* Paystack redirects here after payment. The redirect proves nothing — a
      user could type this URL — so entitlement waits for the signed webhook,
-     and all this does is say so and re-check shortly. */
+     and all this does is say so and re-check until it lands.
+
+     All three markers, not one. A subscription returns ?billing, a plan
+     pass returns ?pass and a credit top-up returns ?credits, and listening
+     only for the first meant the two paths that actually take money landed
+     on a page that said nothing had happened — and never refreshed, so the
+     Purchase event below never had new data to fire on.
+
+     Re-checked several times rather than once. A card clears in a second
+     and a bank transfer does not; a single early look reports failure for
+     a payment that is merely slower than a card. */
   useEffect(() => {
-    if (searchParams.get("billing") !== "processing") return;
-    toast.success("Payment received — your plan will activate in a moment");
-    const timer = setTimeout(() => {
-      refreshUser();
-      queryClient.invalidateQueries({ queryKey: ["billing", "status"] });
-    }, 4000);
-    searchParams.delete("billing");
+    const marker = ["pass", "billing", "credits"].find(
+      (key) => searchParams.get(key) === "processing",
+    );
+    if (!marker) return;
+
+    toast.success(
+      marker === "credits"
+        ? "Payment received — your credits will land in a moment"
+        : "Payment received — your plan will activate in a moment",
+    );
+
+    // Spread out rather than evenly spaced: most payments confirm in the
+    // first few seconds, and the later looks are there for a transfer that
+    // takes its time, without polling the API for a minute to find out.
+    const timers = [2000, 5000, 10000, 20000, 40000].map((after) =>
+      setTimeout(() => {
+        refreshUser();
+        queryClient.invalidateQueries({ queryKey: ["billing", "status"] });
+      }, after),
+    );
+
+    searchParams.delete(marker);
     setSearchParams(searchParams, { replace: true });
-    return () => clearTimeout(timer);
+    return () => timers.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
