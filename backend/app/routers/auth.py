@@ -94,7 +94,10 @@ def register(request: Request, payload: UserCreate, db: Session = Depends(get_db
             prefs.onboarded_at = datetime.now(timezone.utc)
         db.add(prefs)
 
-    adjust_credits(db, user, action="signup_bonus", amount=settings.FREE_TIER_CREDITS)
+    adjust_credits(
+        db, user, action="signup_bonus", amount=settings.FREE_TIER_CREDITS,
+        valid_days=settings.CREDIT_VALIDITY_DAYS,
+    )
 
     db.commit()
     db.refresh(user)

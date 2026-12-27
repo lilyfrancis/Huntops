@@ -111,6 +111,7 @@ def credit_costs() -> CreditCostsOut:
         unlock=settings.UNLOCK_CREDIT_COST,
         tailor=settings.TAILOR_CREDIT_COST,
         concierge=settings.CONCIERGE_CREDIT_COST,
+        validity_days=settings.CREDIT_VALIDITY_DAYS,
     )
 
 

@@ -109,6 +109,16 @@ export function Pricing() {
       : `Enough credits for about ${n} application${n === 1 ? "" : "s"} ${per}`;
   };
 
+  /* Said on the pricing table, not only in the wallet after the fact. A
+     credit allowance that lapses is a term of the sale, and a term nobody
+     meets until they have paid is the kind that gets disputed. */
+  const validityNote = (): string | null => {
+    const days = costs?.validity_days ?? 0;
+    return days > 0
+      ? `Credits last ${days} days from the day you get them. Buying more extends the whole balance.`
+      : null;
+  };
+
   /* "a month" beside something that does not renew is a promise broken
      thirty days later, by which time nobody remembers being told. */
   const periodFor = (tier: string, fallback: string): string => {
@@ -197,6 +207,9 @@ export function Pricing() {
           </Reveal>
         ))}
       </div>
+      {validityNote() && (
+        <p className="shell mt-8 text-center text-sm text-ink-muted">{validityNote()}</p>
+      )}
       </div>
     </section>
   );

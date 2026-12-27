@@ -50,6 +50,10 @@ class UserOut(BaseModel):
     whatsapp_number: str | None
     subscription_tier: SubscriptionTier
     ai_credits: int
+    # Served beside the balance, not on a separate call: the number and the
+    # date it stops being worth anything are one fact, and a page that can
+    # render the first without the second will.
+    credits_expire_at: datetime | None = None
     # Shown so the UI can say "unlimited" rather than a number that never
     # moves, which otherwise reads as the balance being stuck.
     unlimited_credits: bool = False

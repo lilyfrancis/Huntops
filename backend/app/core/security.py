@@ -13,7 +13,7 @@ from app.core.config import get_settings
 from app.db.base import get_db
 from app.models.enums import UserRole
 from app.models.user import User
-from app.services import tier_passes
+from app.services import credits, tier_passes
 
 settings = get_settings()
 security = HTTPBearer()
@@ -131,6 +131,9 @@ def get_current_user(
     # every authenticated request already loads the row, means no endpoint
     # can read a stale tier by forgetting to ask.
     tier_passes.expire_if_due(db, user)
+    # Same reason, same place: a lapsed balance has to stop being spendable
+    # on the request that notices, not whenever a sweep next runs.
+    credits.expire_if_due(db, user)
     return user
 
 

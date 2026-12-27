@@ -374,6 +374,18 @@ class Settings(BaseSettings):
     # Set it false once card payments work: nothing else changes, and real
     # subscriptions resume with their automatic renewal.
     BILLING_SELL_PASSES: bool = True
+
+    # How long credits stay usable after they are granted.
+    #
+    # Credits belong to a plan period, so a balance that sits untouched for
+    # a year is a liability carried indefinitely against money taken once.
+    # Buying more extends the whole balance, the way airtime validity does,
+    # which is the model this market already understands — and it rewards
+    # topping up rather than punishing it.
+    #
+    # Zero means credits never expire, which is what the product promised
+    # before this existed.
+    CREDIT_VALIDITY_DAYS: int = 90
     PRO_PRICE: float = 24.0
     ELITE_PRICE: float = 89.0
 

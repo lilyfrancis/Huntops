@@ -38,6 +38,9 @@ export interface User {
   whatsapp_number: string | null;
   subscription_tier: SubscriptionTier;
   ai_credits: number;
+  /** When these credits stop being usable. Null on a balance that does not
+   *  expire: accounts credited before expiry existed. */
+  credits_expire_at?: string | null;
   /** Exempt from charging: the wallet says "Unlimited" rather than showing a
       number that never moves. */
   unlimited_credits?: boolean;
@@ -388,6 +391,9 @@ export interface CreditCosts {
   unlock: number;
   tailor: number;
   concierge: number;
+  /** How long a credit stays usable, in days. Zero means they do not
+   *  expire. */
+  validity_days: number;
 }
 
 export interface SubscriptionStatus {

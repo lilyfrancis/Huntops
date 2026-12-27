@@ -103,7 +103,11 @@ def cancel_subscription(db: Session, user: User) -> None:
 
 def _set_tier(db: Session, user: User, tier: SubscriptionTier, credit_action: str) -> None:
     user.subscription_tier = tier
-    adjust_credits(db, user, action=credit_action, amount=tier_credits()[tier])
+    # A plan's allowance is for the plan's month, so it lapses with it.
+    adjust_credits(
+        db, user, action=credit_action, amount=tier_credits()[tier],
+        valid_days=tier_passes.PASS_DAYS if tier != SubscriptionTier.free else None,
+    )
     db.commit()
 
 
@@ -277,7 +281,7 @@ def _grant_tier_pass(db: Session, user: User, data: dict) -> bool:
     days = max(1, min(days, 366))
 
     until = tier_passes.extend(user, tier, days=days)
-    adjust_credits(db, user, action=action, amount=tier_credits()[tier])
+    adjust_credits(db, user, action=action, amount=tier_credits()[tier], valid_days=days)
     db.commit()
     logger.info("Granted %s pass to user=%s until %s (%s)", tier.value, user.id, until, reference)
     return True
@@ -346,7 +350,9 @@ def _grant_credit_pack(db: Session, user: User, data: dict) -> None:
         logger.info("Credit pack %s already granted to user=%s; ignoring replay", reference, user.id)
         return
 
-    adjust_credits(db, user, action=action, amount=credits)
+    adjust_credits(
+        db, user, action=action, amount=credits, valid_days=settings.CREDIT_VALIDITY_DAYS
+    )
     db.commit()
     logger.info("Granted %d credits to user=%s for %s", credits, user.id, reference)
 

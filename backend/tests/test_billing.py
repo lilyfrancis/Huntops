@@ -457,6 +457,10 @@ def test_the_action_costs_are_public(client):
         "unlock": settings.UNLOCK_CREDIT_COST,
         "tailor": settings.TAILOR_CREDIT_COST,
         "concierge": settings.CONCIERGE_CREDIT_COST,
+        # How long a credit stays usable is a term of the same purchase as
+        # what one costs, so it is served with them rather than discovered
+        # in the wallet after paying.
+        "validity_days": settings.CREDIT_VALIDITY_DAYS,
     }
 
 

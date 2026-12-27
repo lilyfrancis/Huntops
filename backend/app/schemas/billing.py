@@ -60,6 +60,11 @@ class CreditCostsOut(BaseModel):
     unlock: int
     tailor: int
     concierge: int
+    # How long a credit stays usable. Served with the prices because the two
+    # are one fact: what an action costs and how long you have to spend it
+    # are both terms of the same purchase, and a page that can render one
+    # without the other will.
+    validity_days: int
 
 
 class CreditPackOut(BaseModel):

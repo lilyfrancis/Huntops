@@ -18,11 +18,12 @@ find out whether somebody's month is up.
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
+from app.core.timeutil import as_utc, utcnow
 from app.models.enums import SubscriptionTier
 from app.models.user import User
 
@@ -31,26 +32,6 @@ logger = logging.getLogger(__name__)
 #: How long one pass lasts. Thirty days rather than a calendar month so that
 #: what somebody buys is the same length whenever they buy it.
 PASS_DAYS = 30
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def as_utc(value: datetime) -> datetime:
-    """Read a stored timestamp as UTC whether or not it kept its offset.
-
-    Public because anyone comparing or serialising tier_expires_at needs it
-    for the same reason this module does.
-
-    DateTime(timezone=True) keeps the offset on Postgres and silently drops
-    it on SQLite, so the same comparison works on one backend and raises
-    "can't compare offset-naive and offset-aware datetimes" under test — or
-    the other way round, on any deployment that is not Postgres. Everything
-    written here is UTC, so reattaching it is a restatement of fact rather
-    than a guess.
-    """
-    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
 
 def is_expired(user: User, *, now: datetime | None = None) -> bool:
@@ -64,7 +45,7 @@ def is_expired(user: User, *, now: datetime | None = None) -> bool:
         return False
     if user.subscription_tier == SubscriptionTier.free:
         return False
-    return as_utc(user.tier_expires_at) <= (now or _now())
+    return as_utc(user.tier_expires_at) <= (now or utcnow())
 
 
 def expire_if_due(db: Session, user: User) -> bool:
@@ -76,7 +57,7 @@ def expire_if_due(db: Session, user: User) -> bool:
     granted here: a monthly top-up for letting a pass lapse would be a
     standing invitation never to renew.
     """
-    if not is_expired(user, now=_now()):
+    if not is_expired(user, now=utcnow()):
         return False
 
     was = user.subscription_tier
@@ -111,7 +92,7 @@ def expire_all_due(db: Session) -> int:
         )
         .all()
     )
-    now = _now()
+    now = utcnow()
     due = [u for u in holders if as_utc(u.tier_expires_at) <= now]
     for user in due:
         user.subscription_tier = SubscriptionTier.free
@@ -131,7 +112,7 @@ def extend(user: User, tier: SubscriptionTier, *, days: int = PASS_DAYS) -> date
     in force and queueing one behind the other would leave somebody who paid
     for Elite today still on Pro tomorrow with no way to tell why.
     """
-    now = _now()
+    now = utcnow()
     current = as_utc(user.tier_expires_at) if user.tier_expires_at else None
     running = current if current and current > now else None
     base = running if (running and user.subscription_tier == tier) else now

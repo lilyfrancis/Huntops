@@ -100,6 +100,15 @@ class User(Base):
     # which work, so a plan can be sold as thirty days at a time.
     tier_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # When this account's credits stop being usable. Every grant pushes it
+    # out, so the balance has one validity date rather than a date per
+    # batch — simple to state on a page and simple to reason about when
+    # somebody asks why a number changed.
+    #
+    # Null means this balance does not expire: accounts credited before
+    # expiry existed, who were told it never would.
+    credits_expire_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     paystack_subscription_code: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Paystack hands out this token exactly once, on the subscription.create

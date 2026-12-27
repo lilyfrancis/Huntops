@@ -45,6 +45,7 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
   // only way to buy anything was to find the Profile page and scroll.
   const empty = !user?.unlimited_credits && (user?.ai_credits ?? 0) <= 0;
 
+
   // Prices come from the server, and only when the wallet is opened — this
   // sits in the sidebar of every page and does not need to fetch on each.
   const { data: packs } = useQuery({
@@ -59,6 +60,11 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
   });
   // Needed only to decide whether the rate claim below is true, so it is
   // fetched with the packs rather than on every page.
+  const { data: creditCosts } = useQuery({
+    queryKey: ["billing", "credit-costs"],
+    queryFn: billingApi.creditCosts,
+    enabled: open,
+  });
   const { data: plans } = useQuery({
     queryKey: ["billing", "plans"],
     queryFn: billingApi.plans,
@@ -78,6 +84,19 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
 
   const applyCost = costs?.credit_cost ?? 15;
   const unlockCost = costs?.unlock_credit_cost ?? 5;
+  const validityDays = creditCosts?.validity_days ?? 0;
+
+  // Stated wherever the balance is, because the date is half of what a
+  // balance is worth. Null means this one does not expire, which is true of
+  // every account credited before expiry existed — they were told it never
+  // would, and nothing is taken from them retroactively.
+  const expiresOn =
+    user?.credits_expire_at && !user.unlimited_credits && (user.ai_credits ?? 0) > 0
+      ? new Date(user.credits_expire_at)
+      : null;
+  const expiryLabel = expiresOn
+    ? expiresOn.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })
+    : null;
   const betterOnAPlan = planBeatsPacks(plans, packs);
   const best = packs?.length
     ? packs.reduce((a, b) => (a.price / a.credits <= b.price / b.credits ? a : b))
@@ -137,7 +156,10 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
           <DialogTitle>Your credits</DialogTitle>
           <DialogDescription>
             Credits are how you act on a job: {unlockCost} to see one in full, {applyCost} to have us
-            apply for you. Nothing expires.
+            apply for you.{" "}
+            {validityDays > 0
+              ? `Credits last ${validityDays} days from the day you get them, and buying more extends the whole balance.`
+              : "Nothing expires."}
           </DialogDescription>
 
           <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-2 p-4">
@@ -147,6 +169,7 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
                 {user.unlimited_credits ? "Unlimited" : user.ai_credits}
               </p>
               <p className="text-xs text-ink-muted">
+                {expiryLabel && `Usable until ${expiryLabel} · `}
                 {user.unlimited_credits
                   ? "This account is not charged for anything"
                   : `${inApplications(user.ai_credits, applyCost)} left`}
@@ -167,7 +190,10 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
                     {pack.credits.toLocaleString()} credits
                     {best?.code === pack.code && <Badge tone="good">Best value</Badge>}
                   </p>
-                  <p className="text-xs text-ink-muted">{inApplications(pack.credits, applyCost)}</p>
+                  <p className="text-xs text-ink-muted">
+                  {inApplications(pack.credits, applyCost)}
+                  {validityDays > 0 && ` · usable for ${validityDays} days`}
+                </p>
                 </div>
                 <span className="shrink-0 text-sm font-bold text-ink">{money(pack)}</span>
               </button>

@@ -324,7 +324,7 @@ def start_scheduler() -> BackgroundScheduler | None:
 
 
 def _run_expire_passes() -> None:
-    """Drop thirty-day passes that have run out.
+    """Drop thirty-day passes and credit balances that have run out.
 
     Anyone still using the product has their pass checked on every request,
     so this is for the accounts nobody signs into: without it they keep a
@@ -332,13 +332,16 @@ def _run_expire_passes() -> None:
     runs long after the month they bought ended.
     """
     from app.db.base import SessionLocal
-    from app.services import tier_passes
+    from app.services import credits, tier_passes
 
     db = SessionLocal()
     try:
         count = tier_passes.expire_all_due(db)
         if count:
             logger.info("Expired %d tier pass(es)", count)
+        lapsed = credits.expire_all_due(db)
+        if lapsed:
+            logger.info("Expired the credit balance of %d account(s)", lapsed)
     except Exception:
         logger.exception("Expiring tier passes failed")
     finally:
