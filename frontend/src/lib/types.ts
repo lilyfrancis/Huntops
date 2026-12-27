@@ -45,6 +45,8 @@ export interface User {
       number that never moves. */
   unlimited_credits?: boolean;
   is_approved: boolean;
+  /** True when this account is excluded from the signup counts. */
+  is_test?: boolean;
   created_at: string;
 }
 
@@ -357,6 +359,34 @@ export interface AdminAnalytics {
   outreach: { total: number; sent: number; success_rate: number | null };
   ingestion_health: { recent_runs_checked: number; success_rate: number | null };
   revenue: { monthly_recurring_estimate: number; currency: string; pro_subs: number; elite_subs: number };
+  growth: SignupGrowth;
+}
+
+/** Signups and the ads that produced them. Job seekers only, with accounts
+    flagged as tests or matching a test email pattern left out. */
+export interface SignupGrowth {
+  signups: { today: number; last_7_days: number; total: number };
+  /** How many days "last_7_days" covers, including today. */
+  window_days: number;
+  /** The zone whose midnight starts "today" — a Lagos business reading a UTC
+      day boundary sees an overnight campaign's signups land on the wrong
+      side of it. */
+  timezone: string;
+  by_source: SourceBreakdown[];
+}
+
+export interface SourceBreakdown {
+  /* Null across all four means the visitor arrived with no campaign in the
+     URL: typed in, a bookmark, or a link that dropped the parameters. */
+  source: string | null;
+  medium: string | null;
+  campaign: string | null;
+  content: string | null;
+  signups: number;
+  /** Signups from this ad who have since sent at least one application. */
+  first_applications: number;
+  /** Signups from this ad who have since paid for a plan. */
+  paid_upgrades: number;
 }
 
 export interface Plan {

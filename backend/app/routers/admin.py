@@ -33,7 +33,7 @@ from app.schemas.mailbox import (
     MailboxUpsert,
 )
 from app.schemas.user import UserOut
-from app.services import alert_mailboxes, concierge, ghost_detection, integration_checks, job_import
+from app.services import alert_mailboxes, concierge, ghost_detection, growth, integration_checks, job_import
 from app.services.imap_client import ImapError
 from app.services.aggregation import ingest_all
 
@@ -135,6 +135,24 @@ def list_aggregation_runs(
     ]
 
 
+@router.put("/users/{user_id}/test-account", response_model=UserOut)
+def set_test_account(user_id: uuid.UUID, is_test: bool, db: Session = Depends(get_db)) -> User:
+    """Mark an account as ours, or unmark it, so the signup counts skip it.
+
+    The email patterns catch the obvious ones. This is for the rest: an
+    account made from an ordinary address while testing the product, which
+    no pattern can tell from a customer and which would otherwise be counted
+    as one.
+    """
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    user.is_test = is_test
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 @router.get("/analytics")
 def get_analytics(db: Session = Depends(get_db)) -> dict:
     """Consolidated business + ops health — the equivalent of JobQuick's
@@ -177,6 +195,10 @@ def get_analytics(db: Session = Depends(get_db)) -> dict:
         "ingestion_health": {
             "recent_runs_checked": len(recent_runs), "success_rate": ingestion_success_rate,
         },
+        # Signups, and which ad produced them. Job seekers only, with our
+        # own test accounts left out: the first week of a campaign must not
+        # be measured against a number the owner produced themselves.
+        "growth": growth.signup_report(db),
         "revenue": {
             "monthly_recurring_estimate": round(pro_count * settings.PRO_PRICE + elite_count * settings.ELITE_PRICE, 2),
             "currency": settings.BILLING_CURRENCY,

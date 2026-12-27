@@ -1,4 +1,5 @@
 import { api } from "../api-client";
+import type { Attribution } from "@/lib/attribution";
 import type { PreferencesUpdate, TokenPair, User, UserRole } from "../types";
 
 export interface RegisterPayload {
@@ -13,6 +14,8 @@ export interface RegisterPayload {
   /* Job seekers choose their market and job family during signup, so the feed
      is already theirs the first time they open it. */
   preferences?: PreferencesUpdate;
+  /* The campaign that produced this visitor, from their landing URL. */
+  attribution?: Attribution;
 }
 
 export const authApi = {

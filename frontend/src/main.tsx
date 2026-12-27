@@ -1,7 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { captureAttribution } from "./lib/attribution";
 import "./index.css";
+
+/* Before the first render, and once rather than per route change: a campaign
+ * is only ever in the URL of the page the visitor landed on. Outside the
+ * component tree so StrictMode's double mount cannot run it twice. */
+captureAttribution();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -56,6 +56,11 @@ export const adminApi = {
   users: (skip = 0, limit = 50) => api.get<User[]>(`/api/admin/users?skip=${skip}&limit=${limit}`),
   approveUser: (userId: string) => api.put<User>(`/api/admin/users/${userId}/approve`),
   suspendUser: (userId: string) => api.put<User>(`/api/admin/users/${userId}/suspend`),
+  /* Mark an account as ours, so the signup counts skip it. The email
+     patterns catch the obvious ones; this is for a test account made from
+     an ordinary address, which no pattern can tell from a customer. */
+  setTestAccount: (userId: string, isTest: boolean) =>
+    api.put<User>(`/api/admin/users/${userId}/test-account?is_test=${isTest}`),
 
   pendingJobs: () => api.get<Job[]>("/api/admin/jobs/pending"),
   approveJob: (jobId: string) => api.put<Job>(`/api/admin/jobs/${jobId}/approve`),

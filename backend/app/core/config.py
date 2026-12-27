@@ -238,6 +238,15 @@ class Settings(BaseSettings):
         return [c.strip() for c in self.PAYSTACK_SUBSCRIPTION_CHANNELS.split(",") if c.strip()]
 
     @property
+    def analytics_test_email_patterns(self) -> list[str]:
+        """The email fragments that mark an account as ours, not a customer."""
+        return [
+            p.strip().lower()
+            for p in self.ANALYTICS_TEST_EMAIL_PATTERNS.split(",")
+            if p.strip()
+        ]
+
+    @property
     def credit_packs(self) -> list[dict]:
         """Parsed top-up packs, cheapest first.
 
@@ -400,6 +409,24 @@ class Settings(BaseSettings):
     # buying a harder deadline.
     CREDIT_VALIDITY_DAYS_LARGE: int = 60
     LARGE_CREDIT_PACK_FROM: int = 500
+    # Whose day "today" means in the signup report.
+    #
+    # The server runs on UTC and the business is in Lagos, an hour ahead, so
+    # between midnight and 1am Lagos time a UTC day boundary reports
+    # yesterday's signups as today's and today's as none. An owner checking
+    # the overnight result of an ad would read a zero that is not real.
+    REPORTING_TIMEZONE: str = "Africa/Lagos"
+
+    # Email patterns whose accounts are left out of the signup counts,
+    # alongside anything flagged is_test by hand.
+    #
+    # Matched as substrings on the lowercased address, so "@example.com"
+    # catches the test suite's accounts and "+test@" catches plus-addressed
+    # ones. Patterns rather than a flag alone because they work backwards
+    # over accounts that exist already, and a flag nobody has set yet
+    # excludes nothing on the day the first ad runs.
+    ANALYTICS_TEST_EMAIL_PATTERNS: str = "@example.com,@example.org,@test.test,+test@"
+
     PRO_PRICE: float = 24.0
     ELITE_PRICE: float = 89.0
 

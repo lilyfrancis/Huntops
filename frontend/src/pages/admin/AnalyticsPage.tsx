@@ -1,12 +1,30 @@
 import { useQuery } from "@tanstack/react-query";
-import { Briefcase, DollarSign, Inbox, Send, Users } from "lucide-react";
+import { Briefcase, DollarSign, Inbox, Send, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatTile } from "@/components/admin/stat-tile";
 import { PageSpinner } from "@/components/ui/spinner";
 import { adminApi } from "@/lib/api";
+import type { SourceBreakdown } from "@/lib/types";
 
 function pct(value: number | null): string {
   return value == null ? "—" : `${Math.round(value * 100)}%`;
+}
+
+/* Reads as one ad, the way it is bought: "meta · cpc · lagos-devs · video-a".
+   Shown as a single cell because the four parts only mean anything
+   together — "video-a" names nothing on its own. */
+function adLabel(row: SourceBreakdown): string {
+  const parts = [row.source, row.medium, row.campaign, row.content].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Direct / no campaign";
+}
+
+/* Of the signups from one ad, how many went on to do the thing. Shown next
+   to the count because twenty signups and two paying is a different ad from
+   two signups and two paying, and the raw numbers alone do not say which
+   you are looking at. */
+function rate(part: number, whole: number): string {
+  if (whole === 0) return "—";
+  return `${Math.round((part / whole) * 100)}%`;
 }
 
 export function AnalyticsPage() {
@@ -47,6 +65,76 @@ export function AnalyticsPage() {
           }
         />
       </div>
+
+      <section>
+        <h2 className="mb-1 text-lg font-semibold">Signups</h2>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Job seekers only. Test accounts are left out. Days start at midnight in{" "}
+          {data.growth.timezone.replace("_", " ")}.
+        </p>
+
+        <div className="mb-6 grid grid-cols-3 gap-3">
+          <StatTile icon={UserPlus} label="Today" value={data.growth.signups.today} />
+          <StatTile
+            icon={UserPlus}
+            label={`Last ${data.growth.window_days} days`}
+            value={data.growth.signups.last_7_days}
+            sub="including today"
+          />
+          <StatTile icon={Users} label="All time" value={data.growth.signups.total} />
+        </div>
+
+        <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          By source and ad
+        </h3>
+
+        {data.growth.by_source.length === 0 ? (
+          <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+            No signups yet. Rows appear here once people register — tag your ad links with{" "}
+            <code className="rounded bg-muted px-1 py-0.5 text-xs">utm_source</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 text-xs">utm_medium</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 text-xs">utm_campaign</code> and{" "}
+            <code className="rounded bg-muted px-1 py-0.5 text-xs">utm_content</code> so they
+            arrive under the ad that paid for them.
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Source and ad</th>
+                  <th className="px-4 py-3 text-right font-medium">Signups</th>
+                  <th className="px-4 py-3 text-right font-medium">First applications</th>
+                  <th className="px-4 py-3 text-right font-medium">Paid upgrades</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {data.growth.by_source.map((row) => (
+                  <tr
+                    key={`${row.source}|${row.medium}|${row.campaign}|${row.content}`}
+                    className={row.source === null ? "text-muted-foreground" : undefined}
+                  >
+                    <td className="px-4 py-3">{adLabel(row)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.signups}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {row.first_applications}{" "}
+                      <span className="text-xs text-muted-foreground">
+                        {rate(row.first_applications, row.signups)}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {row.paid_upgrades}{" "}
+                      <span className="text-xs text-muted-foreground">
+                        {rate(row.paid_upgrades, row.signups)}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -16,6 +16,7 @@ import { TagInput } from "@/components/ui/tag-input";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/lib/api-client";
 import { ApiError } from "@/lib/api-client";
+import { clearAttribution, readAttribution } from "@/lib/attribution";
 import { trackRegistration } from "@/lib/analytics";
 import { homePathForRole } from "@/lib/routes";
 import type { JobLane, JobType, PreferenceOptions, WorkMode } from "@/lib/types";
@@ -106,6 +107,10 @@ export function RegisterPage() {
         role: values.role,
         company_name: values.role === "employer" ? values.company_name : undefined,
         marketing_opt_in: values.marketing_opt_in ?? false,
+        // Read at submit rather than on mount: a visitor can land on this
+        // page with the campaign in its own URL, which mount order would
+        // race.
+        attribution: readAttribution(),
         preferences:
           values.role === "job_seeker"
             ? {
@@ -127,6 +132,9 @@ export function RegisterPage() {
       // registration counted as a conversion teaches the ad platform to
       // find more people who cannot sign up.
       trackRegistration();
+      // The account carries the answer now. Left behind, it would attribute
+      // the next account made on this browser to the same ad.
+      clearAttribution();
       toast.success("Welcome to JobQuick AI");
       navigate(homePathForRole(user.role), { replace: true });
     } catch (e) {

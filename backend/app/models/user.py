@@ -117,6 +117,27 @@ class User(Base):
     # without someone opening the Paystack dashboard for them.
     paystack_email_token: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # Where this account came from, as the landing URL said. Written once at
+    # registration and never updated: it answers "which ad produced this
+    # person", and an answer that changes later answers nothing.
+    #
+    # Indexed on source because every report groups by it. The rest are read
+    # only alongside it, so they ride the same rows.
+    #
+    # Short columns on purpose. These arrive from a query string, which
+    # anybody can write, so the width is the limit rather than a promise
+    # about what fits.
+    utm_source: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    utm_medium: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    utm_campaign: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    utm_content: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    # Kept out of every count: the accounts made while testing the product.
+    # Without it the first week of an ad campaign is measured against a
+    # signup number the owner produced themselves, which is the one figure
+    # that must not be flattering by accident.
+    is_test: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )

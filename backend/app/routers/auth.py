@@ -20,7 +20,7 @@ from app.db.base import get_db
 from app.models.enums import UserRole
 from app.models.user import User
 from app.models.user_preference import UserPreference
-from app.schemas.user import AccessTokenOut, RefreshRequest, TokenPair, UserCreate, UserLogin, UserOut
+from app.schemas.user import AccessTokenOut, RefreshRequest, SignupAttribution, TokenPair, UserCreate, UserLogin, UserOut
 from app.services import credits as credits_service
 from app.services.credits import adjust_credits
 
@@ -64,6 +64,11 @@ def register(request: Request, payload: UserCreate, db: Session = Depends(get_db
 
     validate_password_strength(payload.password)
 
+    # An unattributed signup is the normal case, not an error: somebody who
+    # typed the address in has no campaign. Defaulting to an empty record
+    # keeps that out of the four assignments below.
+    attribution = payload.attribution or SignupAttribution()
+
     is_approved = True
     if payload.role == UserRole.employer:
         is_approved = settings.AUTO_APPROVE_EMPLOYERS
@@ -80,6 +85,12 @@ def register(request: Request, payload: UserCreate, db: Session = Depends(get_db
         # Stamped only when they actually agreed. The question a complaint
         # asks is "when did they agree", and a bare true is not an answer.
         marketing_opt_in_at=datetime.now(timezone.utc) if payload.marketing_opt_in else None,
+        # created_at is the signup date, so nothing else records it. These
+        # four say which ad produced that date.
+        utm_source=attribution.source,
+        utm_medium=attribution.medium,
+        utm_campaign=attribution.campaign,
+        utm_content=attribution.content,
     )
     db.add(user)
     db.flush()  # assigns user.id without committing yet
