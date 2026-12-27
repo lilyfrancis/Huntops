@@ -332,7 +332,7 @@ def _run_expire_passes() -> None:
     runs long after the month they bought ended.
     """
     from app.db.base import SessionLocal
-    from app.services import credits, tier_passes
+    from app.services import credits, growth, tier_passes
 
     db = SessionLocal()
     try:
@@ -344,6 +344,14 @@ def _run_expire_passes() -> None:
             logger.info("Expired the credit balance of %d account(s)", lapsed)
     except Exception:
         logger.exception("Expiring tier passes failed")
+
+    # Separate try, and after the part that affects what people can use:
+    # housekeeping that fails must not be the reason a lapsed pass goes on
+    # being honoured for another day.
+    try:
+        growth.prune_visits(db)
+    except Exception:
+        logger.exception("Pruning old visit rows failed")
     finally:
         db.close()
 

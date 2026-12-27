@@ -15,11 +15,13 @@ from app.models.negotiation import NegotiationReview
 from app.models.outreach import Outreach
 from app.models.recruiter_contact import RecruiterContact
 from app.models.resume import Resume
+from app.models.site_visit import SiteVisit
 from app.models.user import User
 from app.models.user_preference import UserPreference
 
 __all__ = [
     "User",
+    "SiteVisit",
     "UserPreference",
     "Job",
     "Application",

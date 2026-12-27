@@ -11,6 +11,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import logging
+
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
@@ -19,8 +21,10 @@ from app.core.timeutil import as_utc
 from app.models.application import Application
 from app.models.credit_ledger import CreditLedgerEntry
 from app.models.enums import UserRole
+from app.models.site_visit import SiteVisit
 from app.models.user import User
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
 # A ledger action that means this account started paying. Renewals count:
@@ -83,25 +87,99 @@ def _applied_user_ids(db: Session) -> set:
     return {r[0] for r in rows}
 
 
+def _visit_day_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
+    """Start of today and of the window, as UTC instants.
+
+    One function so the tiles and the table cannot disagree about when
+    today began.
+    """
+    tz = reporting_timezone()
+    local_now = (now or datetime.now(tz)).astimezone(tz)
+    midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    utc = ZoneInfo("UTC")
+    return (
+        midnight.astimezone(utc),
+        (midnight - timedelta(days=WINDOW_DAYS - 1)).astimezone(utc),
+    )
+
+
+def visit_report(db: Session, *, now: datetime | None = None) -> dict:
+    """How many visits and how many visitors, over the same spans as signups.
+
+    Aggregated in SQL rather than read into Python, because this table grows
+    with traffic and not with signups: a busy month is rows in the hundreds
+    of thousands, and the page must not load them to count them. Comparing
+    against a bound datetime is safe here because every row is written by
+    the column default, which is always UTC.
+
+    Visits and visitors are both reported. Forty visits from one person is
+    an ad that found nobody, and a single figure cannot say which it is.
+    """
+    today_start, window_start = _visit_day_bounds(now)
+
+    def count(since: datetime | None) -> int:
+        q = db.query(func.count(SiteVisit.id))
+        if since is not None:
+            q = q.filter(SiteVisit.visited_at >= since)
+        return q.scalar() or 0
+
+    visitors = db.query(func.count(func.distinct(SiteVisit.visitor_key))).scalar() or 0
+
+    return {
+        "visits": {
+            "today": count(today_start),
+            "last_7_days": count(window_start),
+            "total": count(None),
+        },
+        "visitors": visitors,
+    }
+
+
+def _visits_by_source(db: Session) -> dict[tuple, dict]:
+    """Visits and visitors per campaign, over the same all-time span as the
+    signup groups they are merged with."""
+    rows = (
+        db.query(
+            SiteVisit.utm_source,
+            SiteVisit.utm_medium,
+            SiteVisit.utm_campaign,
+            SiteVisit.utm_content,
+            func.count(SiteVisit.id),
+            func.count(func.distinct(SiteVisit.visitor_key)),
+        )
+        .group_by(
+            SiteVisit.utm_source,
+            SiteVisit.utm_medium,
+            SiteVisit.utm_campaign,
+            SiteVisit.utm_content,
+        )
+        .all()
+    )
+    return {
+        (source, medium, campaign, content): {"visits": visits, "visitors": visitors}
+        for source, medium, campaign, content, visits, visitors in rows
+    }
+
+
 def signup_report(db: Session, *, now: datetime | None = None) -> dict:
     """Signup counts and a breakdown by the ad that produced them.
 
-    Read in Python rather than aggregated in SQL. Day boundaries need a
-    timezone, and binding a datetime into a comparison has to be aware or
-    naive with the answer depending on the database — the wrong choice
-    matches every row or none, which is the worst way for a figure next to
-    an invoice to fail. Grouping follows the rows for the same reason: one
-    pass over them cannot disagree with itself the way four queries can.
+    Read in Python rather than aggregated in SQL, because the rows have to
+    be grouped by campaign anyway and one pass over them cannot disagree
+    with itself the way four queries can.
+
+    The day comparison is done here too, on values put through as_utc. A
+    bound datetime does compare correctly against a column written in UTC,
+    on both databases — but SQLite keeps the wall clock and drops the
+    offset, so a row written with any other zone reads back shifted, and
+    this table is old enough to have some. Visits are a different case and
+    are aggregated in SQL; see visit_report.
 
     This reads every seeker row. That is right for a product counting
     signups in the hundreds and wrong somewhere in the hundred thousands,
     at which point these become one GROUP BY per figure.
     """
-    tz = reporting_timezone()
-    local_now = (now or datetime.now(tz)).astimezone(tz)
-    midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-    today_start = midnight.astimezone(ZoneInfo("UTC"))
-    window_start = (midnight - timedelta(days=WINDOW_DAYS - 1)).astimezone(ZoneInfo("UTC"))
+    today_start, window_start = _visit_day_bounds(now)
 
     seekers = (
         db.query(
@@ -149,17 +227,72 @@ def signup_report(db: Session, *, now: datetime | None = None) -> dict:
         if row.id in paid:
             bucket["paid_upgrades"] += 1
 
-    # Biggest first, and unattributed last whatever its size: it is the row
-    # an owner can act on least, and putting it on top would push the ads
-    # they are paying for below the fold.
+    # Visits merged in on the same key, and the keys unioned rather than
+    # looked up: an ad with visits and no signups at all has no group of its
+    # own here, and it is the single most important row on the page —
+    # budget spent, nobody converted. Looking visits up per signup group
+    # would leave it off the table entirely.
+    visits = _visits_by_source(db)
+    for key, counts in visits.items():
+        groups.setdefault(
+            key,
+            {
+                "source": key[0],
+                "medium": key[1],
+                "campaign": key[2],
+                "content": key[3],
+                "signups": 0,
+                "first_applications": 0,
+                "paid_upgrades": 0,
+            },
+        )
+    for key, bucket in groups.items():
+        counts = visits.get(key, {})
+        bucket["visits"] = counts.get("visits", 0)
+        bucket["visitors"] = counts.get("visitors", 0)
+
+    # Biggest first, counting visits where there are no signups yet, so a
+    # campaign that is spending and not converting rises rather than sinks.
+    # Unattributed last whatever its size: it is the row an owner can act on
+    # least, and on top it would push the ads they are paying for below the
+    # fold.
     rows = sorted(
         groups.values(),
-        key=lambda r: (r["source"] is None, -r["signups"], r["source"] or ""),
+        key=lambda r: (
+            r["source"] is None,
+            -r["signups"],
+            -r["visits"],
+            r["source"] or "",
+        ),
     )
 
     return {
         "signups": {"today": today, "last_7_days": week, "total": len(seekers)},
+        **visit_report(db, now=now),
         "window_days": WINDOW_DAYS,
-        "timezone": str(tz),
+        "timezone": str(reporting_timezone()),
         "by_source": rows,
     }
+
+
+def prune_visits(db: Session, *, now: datetime | None = None) -> int:
+    """Delete visit rows past the retention window. Returns how many went.
+
+    Counts are kept nowhere else, so this does lose history rather than
+    roll it up. That is the deliberate trade: the figures this table feeds
+    are for deciding where to spend next, which is a question about recent
+    weeks, and nobody should discover the trade by running out of disk.
+    """
+    if settings.VISIT_RETENTION_DAYS <= 0:
+        return 0
+
+    cutoff = (now or datetime.now(ZoneInfo("UTC"))) - timedelta(days=settings.VISIT_RETENTION_DAYS)
+    removed = (
+        db.query(SiteVisit)
+        .filter(SiteVisit.visited_at < cutoff)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    if removed:
+        logger.info("Pruned %d visit row(s) older than %s", removed, cutoff.date())
+    return removed

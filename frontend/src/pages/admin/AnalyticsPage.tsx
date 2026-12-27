@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Briefcase, DollarSign, Inbox, Send, UserPlus, Users } from "lucide-react";
+import { Briefcase, DollarSign, Eye, Inbox, Send, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatTile } from "@/components/admin/stat-tile";
 import { PageSpinner } from "@/components/ui/spinner";
@@ -70,18 +70,36 @@ export function AnalyticsPage() {
         <h2 className="mb-1 text-lg font-semibold">Signups</h2>
         <p className="mb-4 text-sm text-muted-foreground">
           Job seekers only. Test accounts are left out. Days start at midnight in{" "}
-          {data.growth.timezone.replace("_", " ")}.
+          {data.growth.timezone.replace("_", " ")}. Visits are counted here rather than by the
+          ad platform, so a browser that blocks scripts is missing from them — treat them as
+          good for comparing ads with each other, not as an audited figure.
         </p>
 
-        <div className="mb-6 grid grid-cols-3 gap-3">
-          <StatTile icon={UserPlus} label="Today" value={data.growth.signups.today} />
+        <div className="mb-3 grid grid-cols-3 gap-3">
+          <StatTile icon={UserPlus} label="Signups today" value={data.growth.signups.today} />
           <StatTile
             icon={UserPlus}
-            label={`Last ${data.growth.window_days} days`}
+            label={`Signups, last ${data.growth.window_days} days`}
             value={data.growth.signups.last_7_days}
             sub="including today"
           />
-          <StatTile icon={Users} label="All time" value={data.growth.signups.total} />
+          <StatTile icon={Users} label="Signups all time" value={data.growth.signups.total} />
+        </div>
+
+        <div className="mb-6 grid grid-cols-3 gap-3">
+          <StatTile icon={Eye} label="Visits today" value={data.growth.visits.today} />
+          <StatTile
+            icon={Eye}
+            label={`Visits, last ${data.growth.window_days} days`}
+            value={data.growth.visits.last_7_days}
+            sub={`${rate(data.growth.signups.last_7_days, data.growth.visits.last_7_days)} signed up`}
+          />
+          <StatTile
+            icon={Eye}
+            label="Visits all time"
+            value={data.growth.visits.total}
+            sub={`${data.growth.visitors.toLocaleString()} distinct browsers`}
+          />
         </div>
 
         <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
@@ -90,7 +108,7 @@ export function AnalyticsPage() {
 
         {data.growth.by_source.length === 0 ? (
           <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No signups yet. Rows appear here once people register — tag your ad links with{" "}
+            Nothing yet. Rows appear here as people arrive — tag your ad links with{" "}
             <code className="rounded bg-muted px-1 py-0.5 text-xs">utm_source</code>,{" "}
             <code className="rounded bg-muted px-1 py-0.5 text-xs">utm_medium</code>,{" "}
             <code className="rounded bg-muted px-1 py-0.5 text-xs">utm_campaign</code> and{" "}
@@ -103,6 +121,7 @@ export function AnalyticsPage() {
               <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3 font-medium">Source and ad</th>
+                  <th className="px-4 py-3 text-right font-medium">Visits</th>
                   <th className="px-4 py-3 text-right font-medium">Signups</th>
                   <th className="px-4 py-3 text-right font-medium">First applications</th>
                   <th className="px-4 py-3 text-right font-medium">Paid upgrades</th>
@@ -115,7 +134,19 @@ export function AnalyticsPage() {
                     className={row.source === null ? "text-muted-foreground" : undefined}
                   >
                     <td className="px-4 py-3">{adLabel(row)}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{row.signups}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {row.visits}
+                      {row.visitors !== row.visits && (
+                        <span className="text-xs text-muted-foreground"> / {row.visitors} people</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {row.signups}{" "}
+                      {/* Against visits, not against itself: this is the
+                          number that says whether an ad is worth its
+                          money. */}
+                      <span className="text-xs text-muted-foreground">{rate(row.signups, row.visits)}</span>
+                    </td>
                     <td className="px-4 py-3 text-right tabular-nums">
                       {row.first_applications}{" "}
                       <span className="text-xs text-muted-foreground">

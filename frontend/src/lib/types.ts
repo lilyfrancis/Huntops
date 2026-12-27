@@ -366,6 +366,12 @@ export interface AdminAnalytics {
     flagged as tests or matching a test email pattern left out. */
 export interface SignupGrowth {
   signups: { today: number; last_7_days: number; total: number };
+  /** Landings, counted first-party — one per browser session, so this is
+      visits rather than page views. */
+  visits: { today: number; last_7_days: number; total: number };
+  /** Distinct browsers across all time: forty visits from one person is an
+      ad that found nobody, and the visit count alone cannot say which. */
+  visitors: number;
   /** How many days "last_7_days" covers, including today. */
   window_days: number;
   /** The zone whose midnight starts "today" — a Lagos business reading a UTC
@@ -382,6 +388,8 @@ export interface SourceBreakdown {
   medium: string | null;
   campaign: string | null;
   content: string | null;
+  visits: number;
+  visitors: number;
   signups: number;
   /** Signups from this ad who have since sent at least one application. */
   first_applications: number;

@@ -25,6 +25,7 @@ from app.routers import (
     outreach,
     resumes,
     stats,
+    track,
     users,
     whatsapp,
 )
@@ -94,6 +95,7 @@ app.include_router(integrations.router)
 app.include_router(outreach.router)
 app.include_router(interviews.router)
 app.include_router(stats.router)
+app.include_router(track.router)
 app.include_router(negotiation.router)
 app.include_router(digest.router)
 app.include_router(autopilot.router)

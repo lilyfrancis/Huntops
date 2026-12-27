@@ -417,6 +417,15 @@ class Settings(BaseSettings):
     # the overnight result of an ad would read a zero that is not real.
     REPORTING_TIMEZONE: str = "Africa/Lagos"
 
+    # How long a visit row is kept.
+    #
+    # This table grows with traffic rather than with signups, so an ad
+    # campaign that works fills it far faster than anything else in the
+    # database. Six months is long enough to compare this quarter with the
+    # last and short enough that a small server does not fill up because an
+    # ad did well. Zero keeps everything.
+    VISIT_RETENTION_DAYS: int = 180
+
     # Email patterns whose accounts are left out of the signup counts,
     # alongside anything flagged is_test by hand.
     #
