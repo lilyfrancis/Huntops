@@ -109,6 +109,13 @@ export function RegisterPage() {
         preferences:
           values.role === "job_seeker"
             ? {
+                // Both of these were collected on the form and then dropped
+                // here. Eligibility above all: it is asked first precisely
+                // because it decides whether a listing is applicable at all,
+                // so losing it meant every new account started on the feed
+                // it was asked the question to avoid.
+                eligibility,
+                work_modes: workModes as WorkMode[],
                 target_markets: markets,
                 locations,
                 lanes: lanes as JobLane[],
