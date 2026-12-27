@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Check } from "lucide-react";
 import { Reveal } from "@/components/landing/reveal";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { billingApi } from "@/lib/api";
@@ -75,6 +76,7 @@ const PLANS = [
 ];
 
 export function Pricing() {
+  const { user } = useAuth();
   const plans = usePrices();
   const { data: costs } = useQuery({
     queryKey: ["billing", "credit-costs"],
@@ -174,7 +176,10 @@ export function Pricing() {
               </CardContent>
               <CardFooter>
                 <Button asChild variant={plan.featured ? "solid" : "outline"} className="w-full">
-                  <Link to="/register">{plan.cta}</Link>
+                  {/* Signed in, these all sent people to the sign-up page,
+                      which is the one thing they had already done. The plans
+                      they can actually buy are on the profile. */}
+                  <Link to={user ? "/app/profile" : "/register"}>{plan.cta}</Link>
                 </Button>
               </CardFooter>
             </Card>

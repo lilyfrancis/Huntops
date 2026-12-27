@@ -189,6 +189,19 @@ export function AppShell() {
         </nav>
 
         <div className="border-t border-border p-3">
+          {/* Upgrading had no entry point: the plans live at the bottom of
+              the Profile page, so wanting to pay meant knowing to go to
+              Settings and scroll. The one thing a free account most needs to
+              be able to find now sits in the frame of every page. */}
+          {isSeeker && user.subscription_tier === "free" && !user.unlimited_credits && (
+            <Link
+              to="/app/profile"
+              className="mb-2 flex items-center justify-center gap-1.5 rounded-lg bg-violet px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-violet-dark"
+            >
+              <Sparkles className="h-4 w-4" strokeWidth={2} />
+              Upgrade
+            </Link>
+          )}
           {/* A balance nobody can act on is just a number. This one opens
               the wallet and says what it buys. */}
           {isSeeker && (

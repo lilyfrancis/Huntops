@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { billingApi, applicationsApi } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
+import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { inApplications, planBeatsPacks } from "@/lib/plan-value";
 import type { CreditPack } from "@/lib/types";
@@ -37,6 +38,12 @@ interface WalletProps {
 export function Wallet({ variant = "sidebar" }: WalletProps) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
+
+  // A zero balance buys nothing at all, whatever an action happens to cost,
+  // so it is the one case that needs no price list to be sure about. Shown
+  // as a plain "0" it read as a status line and people walked past it; the
+  // only way to buy anything was to find the Profile page and scroll.
+  const empty = !user?.unlimited_credits && (user?.ai_credits ?? 0) <= 0;
 
   // Prices come from the server, and only when the wallet is opened — this
   // sits in the sidebar of every page and does not need to fetch on each.
@@ -81,25 +88,46 @@ export function Wallet({ variant = "sidebar" }: WalletProps) {
       {variant === "compact" ? (
         <button
           onClick={() => setOpen(true)}
-          className="flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 py-1.5 text-sm font-semibold text-violet-dark transition-colors hover:bg-surface-3"
-          aria-label={`${user.ai_credits} credits — open wallet`}
+          className={cn(
+            "flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm font-semibold transition-colors",
+            empty
+              ? "bg-violet text-white hover:bg-violet-dark"
+              : "border border-border bg-surface-2 text-violet-dark hover:bg-surface-3",
+          )}
+          aria-label={empty ? "No credits — get credits" : `${user.ai_credits} credits — open wallet`}
         >
           <WalletIcon className="h-4 w-4" strokeWidth={2} />
-          {user.unlimited_credits ? "∞" : user.ai_credits}
+          {user.unlimited_credits ? "∞" : empty ? "Get credits" : user.ai_credits}
         </button>
       ) : (
         <button
           onClick={() => setOpen(true)}
-          className="w-full rounded-lg bg-surface-2 px-3 py-2 text-left transition-colors hover:bg-surface-3"
+          className={cn(
+            "w-full rounded-lg px-3 py-2 text-left transition-colors",
+            empty
+              ? "bg-violet text-white hover:bg-violet-dark"
+              : "bg-surface-2 hover:bg-surface-3",
+          )}
         >
           <div className="flex items-center justify-between">
-            <span className="text-[0.7rem] font-semibold uppercase tracking-wide text-ink-faint">Credits</span>
-            <span className="text-sm font-bold text-violet-dark">
+            <span
+              className={cn(
+                "text-[0.7rem] font-semibold uppercase tracking-wide",
+                empty ? "text-white/80" : "text-ink-faint",
+              )}
+            >
+              Credits
+            </span>
+            <span className={cn("text-sm font-bold", empty ? "text-white" : "text-violet-dark")}>
               {user.unlimited_credits ? "Unlimited" : user.ai_credits}
             </span>
           </div>
-          <p className="mt-0.5 text-[0.7rem] text-ink-faint">
-            {user.unlimited_credits ? "No charge on this account" : "Tap to top up"}
+          <p className={cn("mt-0.5 text-[0.7rem]", empty ? "text-white/90" : "text-ink-faint")}>
+            {user.unlimited_credits
+              ? "No charge on this account"
+              : empty
+                ? "Get credits to unlock and apply"
+                : "Tap to top up"}
           </p>
         </button>
       )}
