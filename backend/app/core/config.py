@@ -348,13 +348,20 @@ class Settings(BaseSettings):
     # people pay from a feature phone.
     PAYSTACK_ONEOFF_CHANNELS: str = "card,bank_transfer,ussd"
 
-    # A subscription is different and card-only on purpose. Renewing needs
-    # an authorisation that can be charged again next month, and a transfer
-    # or a USSD push cannot be — only a card or a direct-debit mandate, and
-    # the mandate is the BVN flow this exists to avoid. Someone who will not
-    # give a card can still buy credit packs, which is the honest answer
-    # rather than a monthly plan that silently fails to renew.
-    PAYSTACK_SUBSCRIPTION_CHANNELS: str = "card"
+    # A subscription needs an authorisation that can be charged again next
+    # month. A transfer and a USSD push cannot be, so these two are the only
+    # candidates: a card, or a direct-debit mandate.
+    #
+    # Card alone was the obvious choice and it is wrong. Paystack refuses the
+    # whole request — "No active channel to process transaction" — when none
+    # of the requested channels is live on the account, and a channel can be
+    # ticked in the dashboard without being live, which is the state this
+    # account is in. Asking for card alone therefore 400s and falls back to
+    # the account's full default list, which is strictly worse than naming
+    # both: with both, the request succeeds, the choice is narrowed to the
+    # two that can actually renew, and card appears on its own the day
+    # Paystack activates it, with nothing here to change.
+    PAYSTACK_SUBSCRIPTION_CHANNELS: str = "card,bank"
     PRO_PRICE: float = 24.0
     ELITE_PRICE: float = 89.0
 

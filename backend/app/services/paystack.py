@@ -81,7 +81,9 @@ def _initialize_with_channels(payload: dict, channels: list[str]) -> str:
             raise
         logger.warning(
             "Paystack rejected channels %s — falling back to the account's defaults. "
-            "Enable them under Settings > Payment channels. (%s)",
+            "This means none of them is live for processing. A channel can be ticked "
+            "under Settings > Payments and still not be active, usually pending "
+            "business verification, so check there before changing anything here. (%s)",
             channels, e,
         )
         return _request("POST", "/transaction/initialize", json=payload)["authorization_url"]
@@ -94,10 +96,10 @@ def initialize_transaction(*, email: str, plan_code: str, callback_url: str, met
     charge the plan's own amount, so the price lives in one place (the Paystack
     dashboard) instead of being duplicated here where it could drift.
 
-    Card only, by default. Renewing needs an authorisation that can be
-    charged again next month, and neither a bank transfer nor a USSD push
-    can be — the only other option is a direct-debit mandate, which is the
-    flow that asks for a BVN.
+    Card or direct debit, by default: renewing needs an authorisation that
+    can be charged again next month, and neither a bank transfer nor a USSD
+    push can be. Which of the two a given account can actually offer is
+    Paystack's business, not ours.
     """
     return _initialize_with_channels(
         {"email": email, "plan": plan_code, "callback_url": callback_url, "metadata": metadata},
