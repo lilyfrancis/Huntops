@@ -9,7 +9,7 @@ const apiTarget = process.env.VITE_API_BASE_URL ?? "http://localhost:8000";
    Open Graph scrapers — WhatsApp, Facebook, Twitter — fetch the preview
    image from outside the browser, so a relative path resolves against
    nothing and the preview comes back blank. It has to be absolute. */
-const siteUrl = (process.env.VITE_SITE_URL ?? "https://huntops.site").replace(/\/$/, "");
+const siteUrl = (process.env.VITE_SITE_URL ?? "https://jobquick.site").replace(/\/$/, "");
 
 /* The Meta pixel. Empty disables it, which is what a local or staging build
    wants: test traffic in the same dataset as real traffic makes the

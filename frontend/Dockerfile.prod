@@ -9,6 +9,17 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+
+# Vite reads these at build time and writes them into index.html, so they
+# have to arrive as build arguments: an environment variable set on the
+# running container is hours too late. Without them the build fell back to
+# a hardcoded domain, and kept doing so after the site moved — every share
+# preview pointed its image at a host we no longer serve.
+ARG VITE_SITE_URL
+ARG VITE_META_PIXEL_ID
+ENV VITE_SITE_URL=$VITE_SITE_URL
+ENV VITE_META_PIXEL_ID=$VITE_META_PIXEL_ID
+
 RUN npm run build
 
 

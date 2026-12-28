@@ -96,6 +96,12 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.prod
+      args:
+        # Derived from DOMAIN rather than set separately, so the host in a
+        # share preview is by construction the host Caddy serves. These
+        # drifted apart once already, silently, after the site moved.
+        VITE_SITE_URL: https://${DOMAIN}
+        VITE_META_PIXEL_ID: ${META_PIXEL_ID:-}
     restart: unless-stopped
     depends_on:
       - api
