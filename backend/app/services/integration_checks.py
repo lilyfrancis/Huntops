@@ -367,6 +367,24 @@ def check_pricing_ladder() -> CheckResult:
     currency = settings.BILLING_CURRENCY
     undercut = [f"{name} at {rate:,.2f}" for name, rate in priced if rate >= cheapest_pack]
 
+    # A plan beating every pack is the point. A plan beating them by a
+    # factor of ten is not a discount, it is two currencies in one
+    # comparison or a digit in the wrong place — which is exactly what the
+    # defaults held once: Naira pack prices next to dollar plan prices, and
+    # this check reporting that plans led by three hundred times.
+    best_plan = min(rate for _, rate in priced)
+    if best_plan > 0 and cheapest_pack / best_plan > 10:
+        return CheckResult(
+            name="pricing", configured=True, ok=False,
+            detail=(
+                f"Implausible gap: the best plan is {cheapest_pack / best_plan:,.0f}x "
+                f"cheaper a credit than the best pack ({best_plan:,.2f} against "
+                f"{cheapest_pack:,.2f} {currency}). Prices are compared as plain "
+                f"numbers, so check CREDIT_PACKS, PRO_PRICE and ELITE_PRICE are all "
+                f"quoted in {currency}."
+            ),
+        )
+
     if undercut:
         return CheckResult(
             name="pricing", configured=True, ok=False,

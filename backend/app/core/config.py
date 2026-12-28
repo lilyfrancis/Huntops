@@ -37,7 +37,10 @@ class Settings(BaseSettings):
     # month is this". 100 credits was six, which an active job seeker
     # exhausts in a week — and a plan you run out of in week one is a plan
     # people leave.
-    FREE_TIER_CREDITS: int = 15        # one application, to see it land
+    # Three unlocks: three real companies, three apply links. Deliberately
+    # not enough for anything that costs us money to serve, and enough to
+    # finish a job hunt's first step without paying.
+    FREE_TIER_CREDITS: int = 15
     PRO_TIER_CREDITS: int = 300        # about twenty applications
     # 1,200 rather than 1,000 so Elite has a rate advantage over Pro and not
     # only a bigger number. At the live prices they both worked out at 25 a
@@ -189,9 +192,10 @@ class Settings(BaseSettings):
 
     # Asking JobQuick AI to file an application on an external site. A person
     # does this by hand, so it is priced above the AI features rather than
-    # against their token cost. Matched to FREE_TIER_CREDITS on purpose: a
-    # new account can do exactly one and see it land, which is the argument
-    # for the plan.
+    # against their token cost — and it is behind payment entirely, because
+    # work that does not get cheaper with volume is the worst thing to give
+    # away during an ad campaign. A free account marks its own applications
+    # instead, which costs nothing to serve.
     CONCIERGE_CREDIT_COST: int = 15
     # What a non-Elite account gets, ever. Enough to feel what it does and
     # see it land, not enough to run a job hunt on. Credits are charged on
@@ -219,7 +223,7 @@ class Settings(BaseSettings):
     # way to use the product was to never subscribe — while the wallet told
     # people the opposite. The discount down the list is real (80 to 60) and
     # stops short of Elite's rate.
-    CREDIT_PACKS: str = "starter:100:8000,plus:250:17500,pro:600:39000,bulk:1500:90000"
+    CREDIT_PACKS: str = "taste:20:5,starter:100:20,plus:250:45,pro:600:100,bulk:1500:230"
     # Tell an admin the moment work arrives. The queue only updates when
     # somebody opens it, and a request nobody knows about is a user watching
     # "queued" for a day.

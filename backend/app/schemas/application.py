@@ -15,6 +15,18 @@ class ApplicationCreate(BaseModel):
     # written and paid for just because a button posted the bare job id.
     use_draft: bool = True
 
+    # Which kind of application this is, for an external listing.
+    #
+    # True, the default, is the paid one: we file it on the employer's site.
+    # False records that the user applied themselves, which costs nothing
+    # and is the only way a free account can finish what it started — it
+    # unlocked the listing, went to the employer, and had nowhere to say so.
+    #
+    # Defaulted to True because that is what this endpoint did before the
+    # field existed, and a client that does not know about it must not have
+    # its paid apply silently become a note.
+    is_concierge: bool = True
+
 
 class ApplicationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)

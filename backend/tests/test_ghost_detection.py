@@ -158,7 +158,7 @@ def test_classify_bands():
 
 
 def test_job_feed_exposes_ghost_fields_and_can_hide_ghosts(client, db_session):
-    make_job(db_session, title="Real Role")
+    real = make_job(db_session, title="Real Role")
     ghost = make_job(
         db_session,
         title="Talent Pool — General Application",
@@ -177,13 +177,13 @@ def test_job_feed_exposes_ghost_fields_and_can_hide_ghosts(client, db_session):
     assert flagged["ghost_flags"]
 
     filtered = client.get("/api/jobs", params={"hide_ghosts": True}).json()
-    assert [job["title"] for job in filtered] == ["Real Role"]
+    assert [job["id"] for job in filtered] == [str(real.id)]
 
 
 def test_unscanned_jobs_survive_the_hide_ghosts_filter(client, db_session):
-    make_job(db_session, title="Never Scanned")
+    job = make_job(db_session, title="Never Scanned")
     filtered = client.get("/api/jobs", params={"hide_ghosts": True}).json()
-    assert [job["title"] for job in filtered] == ["Never Scanned"]
+    assert [row["id"] for row in filtered] == [str(job.id)]
     assert filtered[0]["ghost_band"] == "unchecked"
 
 

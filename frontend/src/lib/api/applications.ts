@@ -8,6 +8,16 @@ export const applicationsApi = {
       cover_letter: coverLetter,
       tailored_bullets: bullets ?? [],
     }),
+  /* Record that the user applied on the employer's own site. Free: nothing
+     happens on our side, and without it a free account has no ending —
+     it unlocks a listing, goes to the employer, applies, and the product
+     never hears about it. */
+  markApplied: (jobId: string) =>
+    api.post<Application>("/api/applications", {
+      job_id: jobId,
+      tailored_bullets: [],
+      is_concierge: false,
+    }),
   // POST because the first call spends credits and creates a row; later
   // calls return the cached draft and cost nothing.
   draft: (jobId: string, regenerate = false) =>

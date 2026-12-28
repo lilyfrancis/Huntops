@@ -34,6 +34,7 @@ interface FeedCardProps {
   item: FeedItem;
   onOpen: () => void;
   onApply: () => void;
+  onMarkApplied: () => void;
   onOutreach: () => void;
   isApplying?: boolean;
   onUnlock?: () => void;
@@ -43,7 +44,7 @@ interface FeedCardProps {
 }
 
 export function FeedCard({
-  item, onOpen, onApply, onOutreach, isApplying, isDrafting,
+  item, onOpen, onApply, onMarkApplied, onOutreach, isApplying, isDrafting,
   onUnlock, isUnlocking, unlockCost = 5,
 }: FeedCardProps) {
   const { job } = item;
@@ -158,6 +159,17 @@ export function FeedCard({
             <Button size="sm" onClick={onApply} disabled={isApplying}>
               {isApplying ? "Applying…" : "Apply for me"}
             </Button>
+            {/*
+              Only once the listing is unlocked, because that is the only
+              point at which they have somewhere to have applied. It is also
+              what stops this being a free unlock: an application counts as
+              one everywhere else in the product.
+            */}
+            {!job.locked && (
+              <Button size="sm" variant="ghost" onClick={onMarkApplied} disabled={isApplying}>
+                I applied myself
+              </Button>
+            )}
           </>
         )}
 

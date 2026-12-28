@@ -44,7 +44,21 @@ async def lifespan(app: FastAPI):
     shutdown_scheduler()
 
 
-app = FastAPI(title="JobQuick AI API", version="0.1.0", lifespan=lifespan)
+# The interactive docs and the schema behind them are a complete map of
+# the API — every route, every field, every shape — served to anyone who
+# asks. That is exactly what you want while building and exactly what you
+# do not want published next to a paywall: it is the fastest way for
+# somebody to find the endpoints worth scraping. Open outside production,
+# closed in it.
+_docs_open = settings.ENVIRONMENT != "production"
+app = FastAPI(
+    title="JobQuick AI API",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs_open else None,
+    redoc_url="/redoc" if _docs_open else None,
+    openapi_url="/openapi.json" if _docs_open else None,
+)
 app.state.limiter = limiter
 
 

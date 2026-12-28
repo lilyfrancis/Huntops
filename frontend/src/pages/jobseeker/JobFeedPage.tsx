@@ -89,6 +89,21 @@ export function JobFeedPage() {
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't unlock"),
   });
 
+  /* Free, and the only ending a free account has: it unlocked the listing,
+     went to the employer and applied, and this is where it says so. Fires
+     the same ad event as a paid apply, because to the campaign it is the
+     same thing — somebody the ad found went and applied for a job. */
+  const markAppliedMutation = useMutation({
+    mutationFn: (jobId: string) => applicationsApi.markApplied(jobId),
+    onSuccess: () => {
+      trackFirstApplication();
+      toast.success("Noted — it's on your Applications page now");
+      refreshFeed();
+      queryClient.invalidateQueries({ queryKey: ["applications"] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't record that"),
+  });
+
   const applyMutation = useMutation({
     mutationFn: (jobId: string) => applicationsApi.apply(jobId),
     onSuccess: (application) => {
@@ -291,6 +306,7 @@ export function JobFeedPage() {
                 item={item}
                 onOpen={() => setSelectedJob(item.job)}
                 onApply={() => applyMutation.mutate(item.job.id)}
+                onMarkApplied={() => markAppliedMutation.mutate(item.job.id)}
                 onUnlock={() => unlockMutation.mutate(item.job.id)}
                 isUnlocking={unlockMutation.isPending && unlockMutation.variables === item.job.id}
                 unlockCost={unlockCost}

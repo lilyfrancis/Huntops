@@ -23,10 +23,55 @@ from app.schemas.application import (
 )
 from app.services import concierge, entitlements, tailoring
 from app.services.ai_client import AIResponseError
+from app.services import unlocking
 from app.services.credits import can_afford
 
 router = APIRouter(prefix="/api/applications", tags=["applications"])
 settings = get_settings()
+
+
+def _record_self_application(db: Session, user: User, job: Job) -> Application:
+    """Note that the user applied on the employer's own site.
+
+    Free, because nothing happens on our side: no model call, and nobody
+    filing a form by hand. It exists because without it a free account has
+    no ending. They spend credits to unlock a listing, go to the employer,
+    apply — and the product never hears about it. Their applications page
+    stays empty, their stats stay at zero, and the one moment that would
+    make them want more of this leaves no trace.
+
+    The job has to be unlocked first, and that is not bureaucracy: an
+    application counts as an unlock everywhere else in the product, so a
+    note that anybody could file on any listing would hand out the company
+    name and the apply link for nothing. You cannot have applied to a job
+    whose link you never saw.
+    """
+    if job.id not in unlocking.unlocked_ids(db, user, [job.id]):
+        raise HTTPException(
+            status_code=402,
+            detail=(
+                "Unlock this job first — marking it applied needs the listing "
+                "you were sent to."
+            ),
+        )
+
+    application = Application(
+        job_id=job.id,
+        candidate_id=user.id,
+        candidate_name=user.full_name,
+        candidate_email=user.email,
+    )
+    db.add(application)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="You already applied to this job")
+
+    job.application_count += 1
+    db.commit()
+    db.refresh(application)
+    return application
 
 
 @router.post("", response_model=ApplicationOut, status_code=201)
@@ -40,8 +85,11 @@ def apply_to_job(
         raise HTTPException(status_code=404, detail="Job not found")
 
     # An external listing cannot be submitted from here — it lives behind
-    # someone else's form. Rather than handing the work back to the user,
-    # it goes into the queue for a person to file.
+    # someone else's form. Either a person files it for them, which is paid,
+    # or they file it themselves and say so, which is free.
+    if job.source != "internal" and not payload.is_concierge:
+        return _record_self_application(db, current_user, job)
+
     if job.source != "internal":
         try:
             return concierge.request(db, current_user, job)

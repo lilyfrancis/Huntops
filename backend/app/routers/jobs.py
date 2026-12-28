@@ -51,15 +51,31 @@ def create_job(
 
 
 @router.get("", response_model=list[JobOut])
+@limiter.limit("240/hour")
 def list_jobs(
+    request: Request,
     location: str | None = None,
     job_type: str | None = None,
     featured_only: bool = False,
     hide_ghosts: bool = False,
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
+    current_user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
-) -> list[Job]:
+) -> list[JobOut]:
+    """Redacted for the same viewers as the feed and the detail route.
+
+    This took no viewer at all and returned the rows as they came out of the
+    database, so a hundred unredacted listings — company, source and apply
+    URL — were a single unauthenticated request away, and the paywall the
+    rest of the product enforces was decorative. The detail route had the
+    same hole and was fixed; this one is the same fix, and matters more,
+    because it leaks in bulk rather than one job at a time.
+
+    Rate limited because the cheapest way to take the whole board is still
+    to page through this endpoint, redacted or not, and a limit is what
+    makes that cost something.
+    """
     query = db.query(Job).filter(Job.status == JobStatus.active)
 
     if location:
@@ -73,11 +89,19 @@ def list_jobs(
         query = query.filter((Job.ghost_score.is_(None)) | (Job.ghost_score < GHOST_THRESHOLD))
 
     query = query.order_by(desc(Job.is_featured), desc(Job.created_at))
-    return query.offset(skip).limit(limit).all()
+    jobs = query.offset(skip).limit(limit).all()
+
+    # One query for the unlocks rather than one per job: this is a list
+    # endpoint, and the redaction has to be cheap enough that nobody is
+    # ever tempted to skip it for speed.
+    unlocked = unlocking.unlocked_ids(db, current_user, [job.id for job in jobs])
+    return [job_out_for(job, current_user, unlocked) for job in jobs]
 
 
 @router.get("/feed", response_model=list[FeedItemOut])
+@limiter.limit("300/hour")
 def personalized_feed(
+    request: Request,
     ignore_preferences: bool = False,
     # Narrowing for this visit only, on top of saved preferences. Browsing
     # today's remote roles should not mean editing — and saving — the settings
@@ -182,7 +206,9 @@ def list_my_jobs(
 
 
 @router.get("/{job_id}", response_model=JobOut)
+@limiter.limit("240/hour")
 def get_job(
+    request: Request,
     job_id: uuid.UUID,
     current_user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),

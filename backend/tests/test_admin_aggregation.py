@@ -46,7 +46,9 @@ def test_admin_can_list_aggregation_runs(client):
     headers = _make_admin(client, email="admin3@example.com")
     resp = client.get("/api/admin/jobs/aggregation-runs", headers=headers)
     assert resp.status_code == 200
+    # Scoped to the row this test wrote. It used to assert the table held
+    # exactly one, which passed or failed on where the shuffle put the test
+    # that triggers a real aggregation run in the same file.
     runs = resp.json()
-    assert len(runs) == 1
-    assert runs[0]["source"] == "remotive"
-    assert runs[0]["inserted_count"] == 4
+    mine = [r for r in runs if r["source"] == "remotive" and r["inserted_count"] == 4]
+    assert len(mine) == 1
