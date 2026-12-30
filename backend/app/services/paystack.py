@@ -138,6 +138,19 @@ def fetch_plan(plan_code: str) -> dict:
     return _request("GET", f"/plan/{plan_code}")
 
 
+def list_transactions(*, page: int = 1, per_page: int = 100, status: str = "success") -> list[dict]:
+    """Recent transactions on this account, newest first.
+
+    Used to find payments that were taken but never credited, which is what
+    a webhook pointing at the wrong domain leaves behind: Paystack's record
+    is complete and ours has nothing.
+    """
+    return _request(
+        "GET", "/transaction",
+        params={"page": page, "perPage": per_page, "status": status},
+    ) or []
+
+
 def verify_transaction(reference: str) -> dict:
     return _request("GET", f"/transaction/verify/{reference}")
 

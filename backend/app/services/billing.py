@@ -267,6 +267,31 @@ def _money(data: dict) -> tuple[int | None, str | None]:
     return amount, currency
 
 
+def already_granted(db: Session, reference: str) -> bool:
+    """Whether this payment has been credited, under any of the ways we grant.
+
+    The ledger action carries the transaction reference, so it is already an
+    immutable record of every grant and the natural place to ask. One
+    definition because the question is asked in four places now — the two
+    grant paths, the claim on return from checkout, and the sweep for
+    payments the webhook never brought — and four spellings of "has this
+    been paid out?" is how one of them ends up paying twice.
+    """
+    reference = (reference or "").strip()
+    if not reference:
+        return False
+    return (
+        db.query(CreditLedgerEntry.id)
+        .filter(
+            CreditLedgerEntry.action.in_(
+                (f"paystack_credits:{reference}", f"paystack_pass:{reference}")
+            )
+        )
+        .first()
+        is not None
+    )
+
+
 def _grant_tier_pass(db: Session, user: User, data: dict) -> bool:
     """Apply a paid pass. Returns whether this charge was one.
 
@@ -334,12 +359,7 @@ def grant_pass(
     """
     days = max(1, min(int(days), 366))
     action = f"paystack_pass:{reference}"
-    already = (
-        db.query(CreditLedgerEntry.id)
-        .filter(CreditLedgerEntry.user_id == user.id, CreditLedgerEntry.action == action)
-        .first()
-    )
-    if already:
+    if already_granted(db, reference):
         logger.info("Pass %s already granted to user=%s; ignoring replay", reference, user.id)
         return user.tier_expires_at
 
@@ -409,12 +429,7 @@ def _grant_credit_pack(db: Session, user: User, data: dict) -> None:
         return
 
     action = f"paystack_credits:{reference}"
-    already = (
-        db.query(CreditLedgerEntry.id)
-        .filter(CreditLedgerEntry.user_id == user.id, CreditLedgerEntry.action == action)
-        .first()
-    )
-    if already:
+    if already_granted(db, reference):
         logger.info("Credit pack %s already granted to user=%s; ignoring replay", reference, user.id)
         return
 
