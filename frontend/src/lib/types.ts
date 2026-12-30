@@ -689,4 +689,8 @@ export interface PurchaseReport {
   totals: { currency: string; revenue_minor: number; revenue: string }[];
   /** Sales made before the item and amount were recorded. */
   unpriced_purchases: number;
+  /** The range these figures cover. Null days means every sale ever. */
+  days: number | null;
+  since: string | null;
+  timezone: string;
 }

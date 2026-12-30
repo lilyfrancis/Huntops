@@ -80,7 +80,11 @@ export const adminApi = {
     if (params.paid !== undefined) q.set("paid", String(params.paid));
     return api.get<AdminUser[]>(`/api/admin/users?${q.toString()}`);
   },
-  purchases: () => api.get<PurchaseReport>("/api/admin/purchases"),
+  /* days omitted means every sale ever; the server counts back inclusive
+     of today, in the reporting timezone, so a range here spans the same
+     days as the signup tiles. */
+  purchases: (days?: number) =>
+    api.get<PurchaseReport>(`/api/admin/purchases${days ? `?days=${days}` : ""}`),
   approveUser: (userId: string) => api.put<User>(`/api/admin/users/${userId}/approve`),
   suspendUser: (userId: string) => api.put<User>(`/api/admin/users/${userId}/suspend`),
   /* Mark an account as ours, so the signup counts skip it. The email

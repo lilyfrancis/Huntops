@@ -316,3 +316,102 @@ def test_a_charge_with_no_amount_still_names_what_was_bought(client, db_session)
     assert len(rows) == 1
     assert rows[0].purchase_item == "pack:taste"
     assert rows[0].purchase_amount is None
+
+
+# ---------- narrowing to a date range ----------
+
+def _dated_sale(db, user, item, minor, when):
+    """A sale with a chosen timestamp, written straight to the ledger."""
+    row = CreditLedgerEntry(
+        user_id=user.id, action=f"paystack_credits:{uuid.uuid4()}", amount=100,
+        balance_after=100, purchase_item=item, purchase_amount=minor,
+        purchase_currency="NGN",
+    )
+    db.add(row)
+    db.flush()
+    row.created_at = when.astimezone(timezone.utc)
+    db.commit()
+
+
+def test_a_range_leaves_out_what_falls_before_it(client, db_session):
+    user = _buyer(db_session, "ranged@realmail.co")
+    now = datetime.now(timezone.utc)
+    _dated_sale(db_session, user, "pack:starter", 800_000, now - timedelta(days=1))
+    _dated_sale(db_session, user, "pack:bulk", 9_000_000, now - timedelta(days=40))
+
+    recent = growth.purchase_report(db_session, days=7, now=now)
+    everything = growth.purchase_report(db_session)
+
+    assert [r["item"] for r in recent["items"]] == ["pack:starter"]
+    assert {r["item"] for r in everything["items"]} == {"pack:starter", "pack:bulk"}
+
+
+def test_the_total_and_the_buyer_count_follow_the_range(client, db_session):
+    """A footer that totals everything under rows that show a week is a
+    figure someone will read off and act on."""
+    old_buyer = _buyer(db_session, "old-buyer@realmail.co")
+    new_buyer = _buyer(db_session, "new-buyer@realmail.co")
+    now = datetime.now(timezone.utc)
+    _dated_sale(db_session, old_buyer, "pack:bulk", 9_000_000, now - timedelta(days=40))
+    _dated_sale(db_session, new_buyer, "pack:taste", 200_000, now)
+
+    report = growth.purchase_report(db_session, days=7, now=now)
+
+    assert report["paying_users"] == 1
+    assert report["totals"] == [
+        {"currency": "NGN", "revenue_minor": 200_000, "revenue": "NGN 2,000.00"}
+    ]
+
+
+def test_a_day_runs_to_the_reporting_timezones_midnight(client, db_session):
+    """The server runs an hour behind Lagos, so the two calendars disagree
+    for an hour either side of midnight.
+
+    Checked at half past midnight Lagos time with a sale from eleven the
+    previous evening: that sale was yesterday in Lagos and must not be in
+    "today". On UTC days it would be — the UTC day is still the 29th, and
+    the sale lands inside it. So this fails if the window is ever computed
+    in UTC, which a looser version of this test did not.
+    """
+    tz = growth.reporting_timezone()
+    lagos_now = datetime(2026, 12, 30, 0, 30, tzinfo=tz)
+    yesterday_evening = datetime(2026, 12, 29, 23, 0, tzinfo=tz)
+
+    user = _buyer(db_session, "midnight@realmail.co")
+    _dated_sale(db_session, user, "pack:taste", 200_000, yesterday_evening)
+
+    today = growth.purchase_report(db_session, days=1, now=lagos_now)
+    both_days = growth.purchase_report(db_session, days=2, now=lagos_now)
+
+    assert today["items"] == []
+    assert [r["item"] for r in both_days["items"]] == ["pack:taste"]
+    assert today["timezone"] == str(tz)
+
+
+def test_the_range_spans_the_same_days_as_the_signup_tiles(client, db_session):
+    """Two halves of one page disagreeing about what a week is would be
+    read as the sales being wrong."""
+    now = datetime.now(timezone.utc)
+
+    assert growth.reporting_window_start(growth.WINDOW_DAYS, now) == growth._visit_day_bounds(now)[1]
+    assert growth.reporting_window_start(1, now) == growth._visit_day_bounds(now)[0]
+
+
+def test_the_endpoint_takes_a_range(client, db_session):
+    headers = _admin_headers(client, "admin-range@realmail.co")
+    user = _buyer(db_session, "endpoint-range@realmail.co")
+    _dated_sale(db_session, user, "pack:starter", 800_000, datetime.now(timezone.utc))
+
+    scoped = client.get("/api/admin/purchases?days=7", headers=headers).json()
+    everything = client.get("/api/admin/purchases", headers=headers).json()
+
+    assert scoped["days"] == 7 and scoped["since"] is not None
+    assert everything["days"] is None and everything["since"] is None
+    assert len(scoped["items"]) == 1
+
+
+def test_an_absurd_range_is_refused_rather_than_silently_clamped(client):
+    headers = _admin_headers(client, "admin-absurd@realmail.co")
+
+    assert client.get("/api/admin/purchases?days=0", headers=headers).status_code == 422
+    assert client.get("/api/admin/purchases?days=9999", headers=headers).status_code == 422

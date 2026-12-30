@@ -121,15 +121,22 @@ def list_users(
 
 
 @router.get("/purchases")
-def purchases(db: Session = Depends(get_db)) -> dict:
+def purchases(
+    days: int | None = Query(default=None, ge=1, le=366),
+    db: Session = Depends(get_db),
+) -> dict:
     """What has been sold, by item.
 
     Read from what was recorded at the time of sale rather than worked out
     from the current price list: the packs were repriced and a plan's credit
     grant changed within a week of launch, so today's settings would
     misreport every earlier sale.
+
+    `days` counts back inclusive of today, in the reporting timezone, so a
+    range here spans the same days as the signup tiles. Omitted, it is every
+    sale ever.
     """
-    return growth.purchase_report(db)
+    return growth.purchase_report(db, days=days)
 
 
 @router.put("/users/{user_id}/approve", response_model=UserOut)

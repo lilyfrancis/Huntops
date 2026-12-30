@@ -92,20 +92,37 @@ def _applied_user_ids(db: Session) -> set:
     return {r[0] for r in rows}
 
 
+def reporting_window_start(days: int, now: datetime | None = None) -> datetime:
+    """The UTC instant at which a window of `days` reporting-days began.
+
+    Counted inclusive of today, so 1 is today and 7 is this day plus the six
+    before it — the same arithmetic the signup tiles use, so a range on one
+    half of the page means the same span as on the other.
+
+    Boundaries are the reporting timezone's midnights, not UTC's. The server
+    runs an hour behind Lagos, so for an hour after midnight the two
+    calendars disagree: a sale made at eleven last night would land inside
+    the UTC "today" and be counted twice over, once as yesterday's and once
+    as today's.
+
+    Named for the timezone rather than just `window_start`, because two
+    functions above this unpack a local variable of that name out of
+    _visit_day_bounds, and a reader should not have to work out which one
+    is in scope.
+    """
+    tz = reporting_timezone()
+    local_now = (now or datetime.now(tz)).astimezone(tz)
+    midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return (midnight - timedelta(days=max(1, days) - 1)).astimezone(ZoneInfo("UTC"))
+
+
 def _visit_day_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
     """Start of today and of the window, as UTC instants.
 
     One function so the tiles and the table cannot disagree about when
     today began.
     """
-    tz = reporting_timezone()
-    local_now = (now or datetime.now(tz)).astimezone(tz)
-    midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-    utc = ZoneInfo("UTC")
-    return (
-        midnight.astimezone(utc),
-        (midnight - timedelta(days=WINDOW_DAYS - 1)).astimezone(utc),
-    )
+    return reporting_window_start(1, now), reporting_window_start(WINDOW_DAYS, now)
 
 
 def visit_report(db: Session, *, now: datetime | None = None) -> dict:
@@ -323,15 +340,25 @@ def _money_label(minor: int, currency: str | None) -> str:
     return f"{(currency or '').upper()} {minor / 100:,.2f}".strip()
 
 
-def purchase_report(db: Session) -> dict:
+def purchase_report(
+    db: Session, *, days: int | None = None, now: datetime | None = None
+) -> dict:
     """Per item: how many bought it, how often, and what came in.
+
+    `days` narrows to the last N reporting-days, counted inclusive of today
+    exactly as the signup tiles above it count. None is every sale ever.
 
     Rows with no item are purchases made before this was recorded. They are
     reported as their own line rather than dropped, because a total that
     silently omits them is worse than one that says how much it cannot
     account for.
     """
-    rows = (
+    since = reporting_window_start(days, now) if days else None
+
+    def in_range(query):
+        return query.filter(CreditLedgerEntry.created_at >= since) if since else query
+
+    grouped = (
         db.query(
             CreditLedgerEntry.purchase_item,
             CreditLedgerEntry.purchase_currency,
@@ -342,8 +369,8 @@ def purchase_report(db: Session) -> dict:
         )
         .filter(is_a_sale())
         .group_by(CreditLedgerEntry.purchase_item, CreditLedgerEntry.purchase_currency)
-        .all()
     )
+    rows = in_range(grouped).all()
 
     items: list[dict] = []
     for item, currency, purchases, buyers, minor, credits in rows:
@@ -371,9 +398,20 @@ def purchase_report(db: Session) -> dict:
 
     return {
         "items": items,
+        # Scoped to the same range as the rows: a footer totalling every
+        # sale ever, under rows showing a week, is a figure someone reads
+        # off and acts on.
         "paying_users": len(
-            {r[0] for r in db.query(CreditLedgerEntry.user_id).filter(is_a_sale()).distinct()}
+            {
+                r[0]
+                for r in in_range(
+                    db.query(CreditLedgerEntry.user_id).filter(is_a_sale())
+                ).distinct()
+            }
         ),
+        "days": days,
+        "since": since.isoformat() if since else None,
+        "timezone": str(reporting_timezone()),
         "totals": [
             {"currency": code, "revenue_minor": minor, "revenue": _money_label(minor, code)}
             for code, minor in sorted(by_currency.items())

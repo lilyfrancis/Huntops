@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Briefcase, DollarSign, Eye, Inbox, Send, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -39,9 +40,10 @@ export function AnalyticsPage() {
   /* A separate call rather than a field on the analytics payload: this one
      reads the whole ledger, and the funnel above it should not wait on a
      table that grows with every credit spent. */
+  const [salesDays, setSalesDays] = useState<number | undefined>(undefined);
   const { data: purchases } = useQuery({
-    queryKey: ["admin", "purchases"],
-    queryFn: adminApi.purchases,
+    queryKey: ["admin", "purchases", salesDays ?? "all"],
+    queryFn: () => adminApi.purchases(salesDays),
   });
 
   if (isLoading || !data) return <PageSpinner />;
@@ -116,13 +118,44 @@ export function AnalyticsPage() {
           />
         </div>
 
-        <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          What people bought
-        </h3>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            What people bought
+          </h3>
+          <div className="flex items-center gap-1">
+            {([
+              [1, "Today"],
+              [7, "7 days"],
+              [30, "30 days"],
+              [undefined, "All time"],
+            ] as const).map(([value, label]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setSalesDays(value)}
+                className={`rounded-md px-2 py-1 text-xs ${
+                  salesDays === value
+                    ? "bg-foreground text-background"
+                    : "text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {purchases?.days && (
+            /* Said out loud because the server is an hour behind Lagos, and
+               "today" meaning two different things on one page is the kind
+               of thing that gets read as the figures being wrong. */
+            <span className="text-xs text-muted-foreground">
+              days counted in {purchases.timezone}
+            </span>
+          )}
+        </div>
 
         {!purchases || purchases.items.length === 0 ? (
           <p className="mb-8 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No sales yet.
+            {salesDays ? "No sales in this period." : "No sales yet."}
           </p>
         ) : (
           <div className="mb-8 overflow-x-auto rounded-lg border">
