@@ -76,24 +76,23 @@ export function ProfilePage() {
      and a bank transfer does not; a single early look reports failure for
      a payment that is merely slower than a card. */
   useEffect(() => {
+    // Paystack sends the buyer back with their reference. Claim it on that
+    // alone, and not on the marker we put in the callback URL: Paystack
+    // returned to ?trxref=…&reference=… with that marker gone, so a claim
+    // behind it never ran and the credits never arrived. What the buyer
+    // came back with is the reference; everything else is decoration.
+    const reference = searchParams.get("reference") ?? searchParams.get("trxref");
     const marker = ["pass", "billing", "credits"].find(
       (key) => searchParams.get(key) === "processing",
     );
-    if (!marker) return;
+    if (!reference && !marker) return;
 
     toast.success(
-      marker === "credits"
+      marker === "credits" || !marker
         ? "Payment received — your credits will land in a moment"
         : "Payment received — your plan will activate in a moment",
     );
 
-    // Claim it rather than waiting to be told. Paystack sends the buyer
-    // back with their reference, and asking Paystack directly does not
-    // depend on a webhook URL in a dashboard being right — one left
-    // pointing at an old domain is delivered to whatever answers there,
-    // returns 200, and is never retried, which has taken real money from
-    // two people on this account without the server ever hearing about it.
-    const reference = searchParams.get("reference") ?? searchParams.get("trxref");
     if (reference) {
       billingApi
         .claim(reference)
@@ -118,7 +117,11 @@ export function ProfilePage() {
       }, after),
     );
 
-    searchParams.delete(marker);
+    // Clear what Paystack appended as well as our own marker, so a refresh
+    // does not look like a second payment.
+    ["reference", "trxref", ...(marker ? [marker] : [])].forEach((k) =>
+      searchParams.delete(k),
+    );
     setSearchParams(searchParams, { replace: true });
     return () => timers.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
