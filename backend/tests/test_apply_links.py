@@ -150,3 +150,79 @@ def test_an_unlocked_job_serves_it(db_session):
     from app.schemas.job import JobOut
 
     assert "apply_url" in JobOut.model_fields
+
+
+# ---------- the aggregator's own apply endpoint ----------
+#
+# These were rejected wholesale, and they are how most aggregators work:
+# the click is routed through them so it can be counted, then redirected to
+# the employer. Excluding same-host links made the commonest pattern
+# invisible, which is most of why the first live run resolved only one
+# listing in seven.
+
+def test_an_apply_endpoint_on_the_aggregator_counts():
+    found = from_page(_page('<a href="/jobs/acme-engineer/apply">Apply now</a>'), AGGREGATOR)
+
+    assert found == "https://www.arbeitnow.com/jobs/acme-engineer/apply"
+
+
+def test_a_short_redirect_path_counts():
+    """RemoteOK and others bounce through /l/<id>."""
+    found = from_page(
+        _page('<a href="https://remoteok.com/l/992118">Apply</a>'),
+        "https://remoteok.com/remote-jobs/x",
+    )
+
+    assert found == "https://remoteok.com/l/992118"
+
+
+def test_the_aggregator_navigation_is_still_not_an_application():
+    """Allowing its own domain must not let every link back in."""
+    found = from_page(
+        _page('<a href="https://www.arbeitnow.com/jobs/other">Apply to this one</a>',
+              '<a href="https://www.arbeitnow.com/companies">Browse companies</a>'),
+        AGGREGATOR,
+    )
+
+    assert found is None
+
+
+def test_an_apply_endpoint_outscores_a_plain_careers_page():
+    found = from_page(
+        _page('<a href="https://acme.test/careers">Careers</a>',
+              '<a href="/jobs/x/apply">Apply</a>'),
+        AGGREGATOR,
+    )
+
+    assert found == "https://www.arbeitnow.com/jobs/x/apply"
+
+
+# ---------- showing the working ----------
+
+def test_the_candidates_can_be_inspected():
+    """A classifier nobody can inspect is one nobody should trust, and the
+    first run of this resolved one listing in seven without saying why."""
+    from app.services.apply_links import candidates
+
+    rows = candidates(
+        _page('<a href="https://boards.greenhouse.io/acme/jobs/9">Apply now</a>',
+              '<a href="https://acme.test/about">About</a>'),
+        AGGREGATOR,
+    )
+
+    assert rows[0][1] == "https://boards.greenhouse.io/acme/jobs/9"
+    assert rows[0][2] == "Apply now"
+    assert rows[0][0] >= 4
+
+
+def test_a_page_with_no_links_explains_itself_as_empty():
+    from app.services.apply_links import candidates
+
+    assert candidates("<html><body><p>Nothing here</p></body></html>", AGGREGATOR) == []
+
+
+def test_own_host_is_recognised_for_following():
+    from app.services.apply_links import is_own_host
+
+    assert is_own_host("https://www.arbeitnow.com/jobs/x/apply", "www.arbeitnow.com")
+    assert not is_own_host("https://boards.greenhouse.io/acme/9", "www.arbeitnow.com")

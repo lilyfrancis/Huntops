@@ -44,6 +44,13 @@ NEVER = (
     "cloudflare.com", "gravatar.com", "patreon.com", "buymeacoffee.com",
 )
 
+# An apply endpoint on the aggregator's own domain. These were being
+# rejected wholesale, and they are how most aggregators work: the click is
+# routed through them so it can be counted, then redirected to the
+# employer. Excluding same-host links made the commonest pattern invisible,
+# which is most of why the first run resolved only one listing in seven.
+_APPLY_ENDPOINT = re.compile(r"/(apply|redirect|out|go|track|click|l)(/|\?|$)", re.I)
+
 _APPLY_WORDS = re.compile(r"\b(apply|application|submit|careers?)\b", re.I)
 _CAREERS_PATH = re.compile(r"/(careers?|jobs?|vacanc|opening|apply|positions?)\b", re.I)
 
@@ -60,14 +67,22 @@ def from_feed(raw: dict) -> str | None:
     return None
 
 
+def is_own_host(url: str, page_host: str) -> bool:
+    host = _host(url)
+    return bool(host) and (host == page_host or host.endswith("." + page_host))
+
+
 def _usable(url: str, page_host: str) -> bool:
     if not url.startswith(("http://", "https://")):
         return False
-    host = _host(url)
-    if not host or host == page_host or host.endswith("." + page_host):
+    if not _host(url):
         return False
     if any(bad in url.lower() for bad in NEVER):
         return False
+    if is_own_host(url, page_host):
+        # Only an apply endpoint, which redirects off the site. Anything
+        # else on the aggregator's own domain is its navigation.
+        return bool(_APPLY_ENDPOINT.search(urlparse(url).path or ""))
     return True
 
 
@@ -78,6 +93,8 @@ def _score(url: str, text: str) -> int:
     of the first one that happens to contain the word "jobs".
     """
     score = 0
+    if _APPLY_ENDPOINT.search(urlparse(url).path or ""):
+        score += 6  # a link whose path is literally /apply
     if _matches(_host(url), ATS_HOSTS):
         score += 10  # an applicant-tracking host is as close to certain as this gets
     if _APPLY_WORDS.search(text or ""):
@@ -89,6 +106,34 @@ def _score(url: str, text: str) -> int:
     return score
 
 
+def candidates(page_html: str, page_url: str) -> list[tuple[int, str, str]]:
+    """Every link on the page that could be an application, best first.
+
+    Exposed so the working can be shown. A classifier nobody can inspect is
+    one nobody should trust, and the first run of this resolved one listing
+    in seven without saying why.
+    """
+    if not page_html:
+        return []
+    try:
+        tree = lxml_html.fromstring(page_html)
+    except Exception:
+        logger.debug("Could not parse %s", page_url)
+        return []
+
+    page_host = _host(page_url)
+    found: list[tuple[int, str, str]] = []
+    for anchor in tree.xpath("//a[@href]"):
+        href = urljoin(page_url, (anchor.get("href") or "").strip())
+        if not _usable(href, page_host):
+            continue
+        text = " ".join(anchor.itertext()).strip()
+        score = _score(href, text)
+        if score:
+            found.append((score, href, text[:60]))
+    return sorted(found, key=lambda c: -c[0])
+
+
 def from_page(page_html: str, page_url: str, *, minimum: int = 4) -> str | None:
     """The apply link on an aggregator's page, or nothing.
 
@@ -97,24 +142,7 @@ def from_page(page_html: str, page_url: str, *, minimum: int = 4) -> str | None:
     apply link, because it sends a real application into the void and the
     person believes it arrived.
     """
-    if not page_html:
-        return None
-    try:
-        tree = lxml_html.fromstring(page_html)
-    except Exception:
-        logger.debug("Could not parse %s", page_url)
-        return None
-
-    page_host = _host(page_url)
-    best: tuple[int, str] | None = None
-    for anchor in tree.xpath("//a[@href]"):
-        href = urljoin(page_url, (anchor.get("href") or "").strip())
-        if not _usable(href, page_host):
-            continue
-        score = _score(href, " ".join(anchor.itertext()))
-        if score and (best is None or score > best[0]):
-            best = (score, href)
-
-    if best and best[0] >= minimum:
-        return best[1]
+    best = candidates(page_html, page_url)
+    if best and best[0][0] >= minimum:
+        return best[0][1]
     return None
