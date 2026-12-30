@@ -90,6 +90,13 @@ export const adminApi = {
   /* days omitted means every sale ever; the server counts back inclusive
      of today, in the reporting timezone, so a range here spans the same
      days as the signup tiles. */
+  /* Put right a payment that never reached us. The Paystack reference is
+     required: the grant is keyed on it, so a webhook still being retried
+     finds this and stops rather than paying out twice. */
+  grantPlan: (
+    userId: string,
+    body: { tier: string; reference: string; days?: number; amount?: number; currency?: string },
+  ) => api.post<User>(`/api/admin/users/${userId}/grant`, body),
   purchases: (days?: number) =>
     api.get<PurchaseReport>(`/api/admin/purchases${days ? `?days=${days}` : ""}`),
   approveUser: (userId: string) => api.put<User>(`/api/admin/users/${userId}/approve`),

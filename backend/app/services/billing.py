@@ -6,6 +6,7 @@ type themselves — so the redirect only ever shows a "we're confirming" state,
 and entitlement waits for a signed server-to-server event.
 """
 
+from datetime import datetime
 import logging
 import uuid
 
@@ -295,10 +296,43 @@ def _grant_tier_pass(db: Session, user: User, data: dict) -> bool:
         logger.error("Pass charge for user=%s had no reference; not granting", user.id)
         return True
 
-    # Paystack retries any webhook it did not get a 200 for, and can deliver
-    # the same event twice unprompted. The ledger is already an immutable
-    # record of every grant, so the reference is written into it and checked
-    # here rather than kept in a second table that could disagree with it.
+    # The replay check lives in grant_pass, which both this and an admin
+    # rescue go through — one place, so a hand-granted pass and a retried
+    # webhook cannot both pay out.
+
+    try:
+        days = int(metadata.get("pass_days") or tier_passes.PASS_DAYS)
+    except (TypeError, ValueError):
+        days = tier_passes.PASS_DAYS
+
+    amount, currency = _money(data)
+    grant_pass(db, user, tier, days=days, reference=reference, amount=amount, currency=currency)
+    return True
+
+
+def grant_pass(
+    db: Session,
+    user: User,
+    tier: SubscriptionTier,
+    *,
+    days: int,
+    reference: str,
+    amount: int | None = None,
+    currency: str | None = None,
+) -> datetime | None:
+    """Give someone the pass they paid for.
+
+    Shared by the webhook and by an admin putting right a payment that never
+    landed, so a rescued sale is indistinguishable from one that worked:
+    same tier, same expiry, same credits with the same validity, same ledger
+    row with the money on it.
+
+    Keyed on the Paystack reference, which is what makes a manual rescue
+    safe. Paystack keeps retrying a webhook it never got a 200 for, so one
+    granted by hand and then delivered an hour later must not pay out twice
+    — and it cannot, because the second one finds this row and stops.
+    """
+    days = max(1, min(int(days), 366))
     action = f"paystack_pass:{reference}"
     already = (
         db.query(CreditLedgerEntry.id)
@@ -307,16 +341,9 @@ def _grant_tier_pass(db: Session, user: User, data: dict) -> bool:
     )
     if already:
         logger.info("Pass %s already granted to user=%s; ignoring replay", reference, user.id)
-        return True
-
-    try:
-        days = int(metadata.get("pass_days") or tier_passes.PASS_DAYS)
-    except (TypeError, ValueError):
-        days = tier_passes.PASS_DAYS
-    days = max(1, min(days, 366))
+        return user.tier_expires_at
 
     until = tier_passes.extend(user, tier, days=days)
-    amount, currency = _money(data)
     adjust_credits(
         db, user, action=action, amount=tier_credits()[tier], valid_days=days,
         purchase=credits_service.Purchase(
@@ -325,7 +352,7 @@ def _grant_tier_pass(db: Session, user: User, data: dict) -> bool:
     )
     db.commit()
     logger.info("Granted %s pass to user=%s until %s (%s)", tier.value, user.id, until, reference)
-    return True
+    return until
 
 
 class PackNotFoundError(Exception):

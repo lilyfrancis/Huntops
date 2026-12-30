@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { FlaskConical, ShieldBan, ShieldCheck, Users as UsersIcon } from "lucide-react";
+import { BadgeCheck, FlaskConical, ShieldBan, ShieldCheck, Users as UsersIcon } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ApiError } from "@/lib/api-client";
 import { PageSpinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/ui/empty-state";
 import { adminApi } from "@/lib/api";
@@ -66,6 +67,34 @@ export function UsersPage() {
   /* Also refreshes analytics: the signup counts read this flag, so leaving
      a stale copy on screen would show a number that no longer matches the
      exclusion the admin just made. */
+  /* Asked for rather than generated, because it is what ties the account
+     change back to a real transaction — and what stops a retried webhook
+     paying out a second time. */
+  const grantMutation = useMutation({
+    mutationFn: ({ id, tier, reference, amount }: {
+      id: string; tier: string; reference: string; amount?: number;
+    }) => adminApi.grantPlan(id, { tier, reference, amount, currency: "NGN" }),
+    onSuccess: (user) => {
+      toast.success(`${user.email} is on ${humanize(user.subscription_tier)}`);
+      queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      queryClient.invalidateQueries({ queryKey: ["admin", "purchases"] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Couldn't record that"),
+  });
+
+  function recordPayment(id: string, email: string) {
+    const tier = window.prompt(`Which plan did ${email} pay for? Type pro or elite.`, "pro");
+    if (!tier) return;
+    const reference = window.prompt(
+      "Paystack transaction reference. Find it on the transaction in your Paystack dashboard — " +
+        "it keys the grant, so a webhook arriving later cannot pay out twice.",
+    );
+    if (!reference) return;
+    const naira = window.prompt("Amount paid, in naira. Leave blank if you are not sure.", "7500");
+    const amount = naira && Number(naira) > 0 ? Math.round(Number(naira) * 100) : undefined;
+    grantMutation.mutate({ id, tier: tier.trim().toLowerCase(), reference: reference.trim(), amount });
+  }
+
   const testMutation = useMutation({
     mutationFn: ({ id, isTest }: { id: string; isTest: boolean }) => adminApi.setTestAccount(id, isTest),
     onSuccess: (_data, { isTest }) => {
@@ -201,6 +230,14 @@ export function UsersPage() {
                     <ShieldCheck className="h-3.5 w-3.5" /> Approve
                   </Button>
                 )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  title="They paid but the webhook never arrived — give them the plan"
+                  onClick={() => recordPayment(u.id, u.email)}
+                >
+                  <BadgeCheck className="h-3.5 w-3.5" /> Record payment
+                </Button>
                 <Button size="sm" variant="ghost" onClick={() => suspendMutation.mutate(u.id)}>
                   <ShieldBan className="h-3.5 w-3.5 text-danger" />
                 </Button>

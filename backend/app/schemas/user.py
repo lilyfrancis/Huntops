@@ -141,3 +141,23 @@ class UserAdminOut(UserOut):
     # recorded, rather than guessed at from the credit count.
     last_item: str | None = None
     last_purchase_at: datetime | None = None
+
+
+class ManualGrantIn(BaseModel):
+    """Put right a payment that never reached us.
+
+    Paystack's reference is required, not optional. It is what makes this
+    safe to use while a webhook is still being retried: the grant is keyed
+    on it, so the retry finds the row and stops rather than paying out a
+    second time. It is also the only thing that ties the account change
+    back to a real transaction when someone asks later why this user is on
+    Pro.
+    """
+
+    tier: SubscriptionTier
+    reference: str = Field(min_length=3, max_length=100)
+    days: int = Field(default=30, ge=1, le=366)
+    # What they actually paid, in minor units, so the sale is reported at
+    # the price charged rather than at today's.
+    amount: int | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, max_length=3)

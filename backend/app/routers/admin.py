@@ -33,8 +33,8 @@ from app.schemas.mailbox import (
     MailboxUpdate,
     MailboxUpsert,
 )
-from app.schemas.user import UserAdminOut, UserOut
-from app.services import alert_mailboxes, concierge, ghost_detection, growth, integration_checks, job_import
+from app.schemas.user import ManualGrantIn, UserAdminOut, UserOut
+from app.services import alert_mailboxes, billing, concierge, ghost_detection, growth, integration_checks, job_import
 from app.services.imap_client import ImapError
 from app.services.aggregation import ingest_all
 
@@ -166,6 +166,45 @@ def approve_user(user_id: uuid.UUID, db: Session = Depends(get_db)) -> User:
         raise HTTPException(status_code=404, detail="User not found")
     user.is_approved = True
     db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.post("/users/{user_id}/grant", response_model=UserOut)
+def grant_plan(
+    user_id: uuid.UUID,
+    payload: ManualGrantIn,
+    db: Session = Depends(get_db),
+) -> User:
+    """Give a user the plan they paid for when the webhook did not arrive.
+
+    Payments land by webhook, and a webhook can fail to arrive — the server
+    was restarting, the disk was full, the delivery was never retried far
+    enough. The customer has paid either way, and until now the only way to
+    put it right was editing the database by hand, which records nothing,
+    reports nothing, and is not available to someone who cannot get a shell.
+
+    This goes down exactly the path the webhook would have taken, so the
+    rescued sale is indistinguishable from one that worked: same tier, same
+    expiry, same credits, and a ledger row carrying the real amount so the
+    sales report counts it.
+    """
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if payload.tier == SubscriptionTier.free:
+        raise HTTPException(
+            status_code=400,
+            detail="Granting the free tier is not a payment. Use this for Pro or Elite.",
+        )
+
+    billing.grant_pass(
+        db, user, payload.tier,
+        days=payload.days,
+        reference=payload.reference.strip(),
+        amount=payload.amount,
+        currency=payload.currency,
+    )
     db.refresh(user)
     return user
 
