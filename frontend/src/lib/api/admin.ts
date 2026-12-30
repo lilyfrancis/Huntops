@@ -51,6 +51,9 @@ export interface AdminUserQuery {
   paid?: boolean;
   q?: string;
   sort?: "newest" | "oldest" | "spend" | "credits" | "name";
+  days?: number;
+  /** Which date the period means. They are different questions. */
+  dated_by?: "joined" | "bought";
 }
 
 export const adminApi = {
@@ -78,6 +81,10 @@ export const adminApi = {
     if (params.role) q.set("role", params.role);
     if (params.q) q.set("q", params.q);
     if (params.paid !== undefined) q.set("paid", String(params.paid));
+    if (params.days) {
+      q.set("days", String(params.days));
+      q.set("dated_by", params.dated_by ?? "joined");
+    }
     return api.get<AdminUser[]>(`/api/admin/users?${q.toString()}`);
   },
   /* days omitted means every sale ever; the server counts back inclusive

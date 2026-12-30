@@ -415,3 +415,109 @@ def test_an_absurd_range_is_refused_rather_than_silently_clamped(client):
 
     assert client.get("/api/admin/purchases?days=0", headers=headers).status_code == 422
     assert client.get("/api/admin/purchases?days=9999", headers=headers).status_code == 422
+
+
+# ---------- narrowing the user list to a period ----------
+#
+# Two different questions share one control, so which one is being asked has
+# to be explicit: a list quietly answering the other looks like customers
+# have gone missing.
+
+def _joined(db, email, when, *, tier=SubscriptionTier.free) -> User:
+    user = _buyer(db, email, tier=tier)
+    user.created_at = when.astimezone(timezone.utc)
+    db.commit()
+    return user
+
+
+def test_joined_narrows_by_when_they_signed_up(client, db_session):
+    headers = _admin_headers(client, "admin-joined@realmail.co")
+    now = datetime.now(timezone.utc)
+    _joined(db_session, "newcomer@realmail.co", now)
+    _joined(db_session, "veteran@realmail.co", now - timedelta(days=40))
+
+    rows = client.get("/api/admin/users?days=7&dated_by=joined", headers=headers).json()
+    emails = [u["email"] for u in rows]
+
+    assert "newcomer@realmail.co" in emails
+    assert "veteran@realmail.co" not in emails
+
+
+def test_bought_narrows_by_when_they_paid_not_when_they_joined(client, db_session):
+    """Someone who signed up months ago and paid this week is this week's
+    revenue. A range on the signup date would hide them."""
+    headers = _admin_headers(client, "admin-bought@realmail.co")
+    now = datetime.now(timezone.utc)
+    old_timer = _joined(db_session, "loyal@realmail.co", now - timedelta(days=90))
+    _dated_sale(db_session, old_timer, "pack:bulk", 9_000_000, now)
+    lapsed = _joined(db_session, "quiet@realmail.co", now - timedelta(days=90))
+    _dated_sale(db_session, lapsed, "pack:taste", 200_000, now - timedelta(days=60))
+
+    rows = client.get("/api/admin/users?days=7&dated_by=bought", headers=headers).json()
+    emails = [u["email"] for u in rows]
+
+    assert "loyal@realmail.co" in emails
+    assert "quiet@realmail.co" not in emails
+
+
+def test_the_two_questions_give_different_answers(client, db_session):
+    """If they ever agreed, one of them would be pointless and the control
+    would be lying about having two settings."""
+    headers = _admin_headers(client, "admin-both@realmail.co")
+    now = datetime.now(timezone.utc)
+    veteran = _joined(db_session, "veteran-buyer@realmail.co", now - timedelta(days=90))
+    _dated_sale(db_session, veteran, "pack:starter", 800_000, now)
+    _joined(db_session, "fresh-freeloader@realmail.co", now)
+
+    joined = client.get("/api/admin/users?days=7&dated_by=joined", headers=headers).json()
+    bought = client.get("/api/admin/users?days=7&dated_by=bought", headers=headers).json()
+
+    assert "fresh-freeloader@realmail.co" in [u["email"] for u in joined]
+    assert "fresh-freeloader@realmail.co" not in [u["email"] for u in bought]
+    assert "veteran-buyer@realmail.co" in [u["email"] for u in bought]
+    assert "veteran-buyer@realmail.co" not in [u["email"] for u in joined]
+
+
+def test_a_period_combines_with_the_paid_filter(client, db_session):
+    """"How many of last week's signups have bought anything" is the
+    question an ad is judged on, and it needs both at once."""
+    headers = _admin_headers(client, "admin-combo@realmail.co")
+    now = datetime.now(timezone.utc)
+    converted = _joined(db_session, "converted@realmail.co", now)
+    _dated_sale(db_session, converted, "pack:taste", 200_000, now)
+    _joined(db_session, "browsing@realmail.co", now)
+
+    rows = client.get("/api/admin/users?days=7&paid=true", headers=headers).json()
+
+    assert [u["email"] for u in rows] == ["converted@realmail.co"]
+
+
+def test_the_users_period_uses_the_same_day_boundaries_as_the_sales(client, monkeypatch):
+    """One page, one definition of a day — counted in Lagos, where the
+    business is, not UTC, where the server is.
+
+    Asserted by watching the shared boundary function get called, because
+    the endpoint reads the clock itself and there is no way to hand it a
+    time from out here. A test that merely placed a user near midnight and
+    checked they were excluded would pass on UTC days too, which is how a
+    timezone bug survives a green suite.
+    """
+    headers = _admin_headers(client, "admin-tz@realmail.co")
+    calls = []
+    real = growth.reporting_window_start
+    monkeypatch.setattr(
+        growth, "reporting_window_start",
+        lambda days, now=None: calls.append(days) or real(days, now),
+    )
+
+    client.get("/api/admin/users?days=7", headers=headers)
+
+    assert calls == [7]
+
+
+def test_an_unknown_date_field_is_refused(client):
+    headers = _admin_headers(client, "admin-badfield@realmail.co")
+
+    resp = client.get("/api/admin/users?days=7&dated_by=invented", headers=headers)
+
+    assert resp.status_code == 422

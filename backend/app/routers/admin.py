@@ -52,6 +52,8 @@ def list_users(
     role: UserRole | None = None,
     q: str | None = Query(default=None, max_length=120),
     sort: str = Query(default="newest", pattern="^(newest|oldest|spend|credits|name)$"),
+    days: int | None = Query(default=None, ge=1, le=366),
+    dated_by: str = Query(default="joined", pattern="^(joined|bought)$"),
     db: Session = Depends(get_db),
 ) -> list[UserAdminOut]:
     """The user list, sliceable by what they are worth and what they bought.
@@ -62,10 +64,19 @@ def list_users(
     could only filter by tier would file them with people who have never
     paid a penny.
 
+    `days` narrows to a period, and `dated_by` says which date it means —
+    these are different questions and both get asked. "Joined" with
+    paid=true is how many of last week's signups have bought anything,
+    which is what an ad is judged on. "Bought" is who gave you money that
+    week, whenever they first arrived, which is who to thank or chase.
+    Asked for explicitly rather than defaulted silently, because a list
+    quietly answering the other one looks like missing customers.
+
     Buying history is fetched for the page in one query rather than per row,
     because fifty rows would otherwise be fifty round trips to say the same
     thing.
     """
+    since = growth.reporting_window_start(days) if days else None
     query = db.query(User)
 
     if plan is not None:
@@ -85,6 +96,15 @@ def list_users(
     if paid is not None:
         buyers = select(CreditLedgerEntry.user_id).where(growth.is_a_sale())
         query = query.filter(User.id.in_(buyers) if paid else ~User.id.in_(buyers))
+
+    if since is not None:
+        if dated_by == "bought":
+            recent_buyers = select(CreditLedgerEntry.user_id).where(
+                growth.is_a_sale(), CreditLedgerEntry.created_at >= since
+            )
+            query = query.filter(User.id.in_(recent_buyers))
+        else:
+            query = query.filter(User.created_at >= since)
 
     order = {
         "newest": desc(User.created_at),

@@ -27,6 +27,13 @@ export function UsersPage() {
   const [filter, setFilter] = useState<"all" | "paid" | "unpaid" | "free" | "pro" | "elite">("all");
   const [sort, setSort] = useState<"newest" | "spend" | "credits" | "name">("newest");
   const [search, setSearch] = useState("");
+  const [days, setDays] = useState<number | undefined>(undefined);
+  /* Which date the period means. "Joined" with Have paid is how many of
+     last week's signups bought anything, which is what an ad is judged on.
+     "Bought" is who paid that week whenever they arrived, which is who to
+     thank or chase. Shown as a choice rather than picked silently: a list
+     answering the other question looks like missing customers. */
+  const [datedBy, setDatedBy] = useState<"joined" | "bought">("joined");
 
   const query = (() => {
     if (filter === "paid") return { paid: true };
@@ -36,8 +43,9 @@ export function UsersPage() {
   })();
 
   const { data: users, isLoading } = useQuery({
-    queryKey: ["admin", "users", filter, sort, search],
-    queryFn: () => adminApi.users({ ...query, sort, q: search || undefined }),
+    queryKey: ["admin", "users", filter, sort, search, days ?? "all", datedBy],
+    queryFn: () =>
+      adminApi.users({ ...query, sort, q: search || undefined, days, dated_by: datedBy }),
   });
 
   const approveMutation = useMutation({
@@ -90,6 +98,35 @@ export function UsersPage() {
           </Button>
         ))}
 
+        <span className="mx-1 h-4 w-px bg-line" aria-hidden />
+
+        {([
+          [undefined, "Any time"],
+          [1, "Today"],
+          [7, "7 days"],
+          [30, "30 days"],
+        ] as const).map(([value, label]) => (
+          <Button
+            key={label}
+            size="sm"
+            variant={days === value ? "solid" : "outline"}
+            onClick={() => setDays(value)}
+          >
+            {label}
+          </Button>
+        ))}
+
+        {days !== undefined && (
+          <select
+            className="rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+            value={datedBy}
+            onChange={(e) => setDatedBy(e.target.value as typeof datedBy)}
+          >
+            <option value="joined">who joined then</option>
+            <option value="bought">who bought then</option>
+          </select>
+        )}
+
         <select
           className="ml-auto rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink"
           value={sort}
@@ -122,7 +159,14 @@ export function UsersPage() {
       {isLoading ? (
         <PageSpinner />
       ) : !users || users.length === 0 ? (
-        <EmptyState icon={UsersIcon} title="No users yet" />
+        <EmptyState
+          icon={UsersIcon}
+          title={
+            filter === "all" && days === undefined && !search
+              ? "No users yet"
+              : "Nobody matches these filters"
+          }
+        />
       ) : (
         <div className="space-y-2">
           {users.map((u) => (
