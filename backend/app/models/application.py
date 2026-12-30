@@ -9,7 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
 from app.db.base import Base
-from app.models.enums import ApplicationStatus, ConciergeStatus
+from app.models.enums import ApplicationStatus, ConciergeStatus, FilingChannel
 
 
 class Application(Base):
@@ -56,6 +56,17 @@ class Application(Base):
     # not an internal shorthand.
     concierge_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When the row was claimed, not when it was filed. Claiming and filing are
+    # the same person doing the same job at two moments, so they share
+    # handled_by_id; this is what says which moment we are at, and what lets a
+    # claim expire when somebody wanders off mid-form.
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # How it was submitted. Null on everything filed before this was asked for.
+    filed_via: Mapped[FilingChannel | None] = mapped_column(
+        Enum(FilingChannel, name="filing_channel", native_enum=False, length=20),
+        nullable=True,
+        index=True,
+    )
     handled_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

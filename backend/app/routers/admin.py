@@ -643,6 +643,7 @@ def concierge_queue(
     status: ConciergeStatus | None = ConciergeStatus.queued,
     plan: SubscriptionTier | None = None,
     paid: bool | None = None,
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> list[ConciergeQueueItem]:
     """The work queue, oldest first. Pass status=null for everything.
@@ -668,11 +669,30 @@ def concierge_queue(
         buyers = select(CreditLedgerEntry.user_id).where(growth.is_a_sale())
         rows = rows.filter(User.id.in_(buyers) if paid else ~User.id.in_(buyers))
 
+    found = rows.order_by(Application.created_at).all()
+    # One query for the names of everyone holding a row, rather than one per
+    # row: a queue page should not cost fifty round trips to say who is busy.
+    holder_ids = {a.handled_by_id for a, _, _ in found if a.handled_by_id}
+    holders = {
+        u.id: (u.full_name or u.email)
+        for u in (db.query(User).filter(User.id.in_(holder_ids)).all() if holder_ids else [])
+    }
+
     return [
         ConciergeQueueItem(
             id=application.id,
             created_at=application.created_at,
             concierge_status=application.concierge_status,
+            filed_via=application.filed_via,
+            claimed_by=(
+                (holders.get(application.handled_by_id) or "another admin")
+                if concierge.claim_is_live(application)
+                else None
+            ),
+            claimed_by_me=(
+                concierge.claim_is_live(application)
+                and application.handled_by_id == current_user.id
+            ),
             concierge_note=application.concierge_note,
             submitted_at=application.submitted_at,
             candidate_id=user.id,
@@ -689,7 +709,7 @@ def concierge_queue(
             cover_letter=application.cover_letter,
             tailored_bullets=list(application.tailored_bullets),
         )
-        for application, user, job in rows.order_by(Application.created_at).all()
+        for application, user, job in found
     ]
 
 
@@ -714,7 +734,42 @@ def update_concierge(
     return concierge.mark(
         db, application, current_user,
         concierge_status=payload.concierge_status, note=payload.note,
+        filed_via=payload.filed_via,
     )
+
+
+@router.post("/concierge/{application_id}/claim", response_model=ApplicationOut)
+def claim_concierge(
+    application_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Application:
+    """Take a row so two people do not fill the same form.
+
+    A claim holds for thirty minutes and then lapses, so a row cannot be
+    locked for the day by somebody who closed their laptop mid-application.
+    """
+    application = db.get(Application, application_id)
+    if not application or not application.is_concierge:
+        raise HTTPException(status_code=404, detail="Concierge application not found")
+    try:
+        return concierge.claim(db, application, current_user)
+    except ValueError as exc:
+        # 409, not 400: the request was fine, the row is taken.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/concierge/{application_id}/release", response_model=ApplicationOut)
+def release_concierge(
+    application_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Application:
+    """Put a row back without filing it."""
+    application = db.get(Application, application_id)
+    if not application or not application.is_concierge:
+        raise HTTPException(status_code=404, detail="Concierge application not found")
+    return concierge.release(db, application)
 
 
 @router.patch("/concierge/{application_id}/status", response_model=ApplicationOut)

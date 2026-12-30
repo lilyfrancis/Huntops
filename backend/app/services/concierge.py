@@ -13,6 +13,7 @@ Nothing here pretends to be automatic. The application is `queued` until
 somebody has actually submitted it, and the user sees that word.
 """
 
+from datetime import datetime, timedelta, timezone
 import logging
 
 from sqlalchemy import func
@@ -22,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models.application import Application
 from app.models.application_draft import ApplicationDraft
-from app.models.enums import ConciergeStatus, SubscriptionTier
+from app.models.enums import ConciergeStatus, FilingChannel, SubscriptionTier
 from app.models.job import Job
 from app.models.user import User
 from app.services import notifications
@@ -199,6 +200,55 @@ def queue(db: Session, *, status: ConciergeStatus | None = ConciergeStatus.queue
     return q.order_by(Application.created_at).all()
 
 
+# How long a claim holds before anyone else may take the row.
+#
+# Long enough to find the listing, make an account and fill a long form;
+# short enough that a row is not locked for the rest of the day by someone
+# who closed their laptop. A claim that never expires is worse than no claim
+# at all: the queue looks worked and nothing is moving.
+CLAIM_HOLDS_FOR = timedelta(minutes=30)
+
+
+def claim_is_live(application: Application, *, now: datetime | None = None) -> bool:
+    """Whether somebody is still holding this row."""
+    if application.claimed_at is None or application.handled_by_id is None:
+        return False
+    if application.concierge_status is not ConciergeStatus.queued:
+        return False
+    claimed = application.claimed_at
+    if claimed.tzinfo is None:
+        # SQLite hands back naive datetimes where Postgres hands back aware
+        # ones. Comparing the two raises, which would make claiming work in
+        # tests and fail in production, or the other way about.
+        claimed = claimed.replace(tzinfo=timezone.utc)
+    return (now or datetime.now(timezone.utc)) - claimed < CLAIM_HOLDS_FOR
+
+
+def claim(db: Session, application: Application, admin: User) -> Application:
+    """Take a row so a second person does not fill the same form.
+
+    Refuses only while someone else's claim is live. Re-claiming your own is
+    allowed and pushes the clock out, because coming back to a row you are
+    already working on should not be an error.
+    """
+    if claim_is_live(application) and application.handled_by_id != admin.id:
+        raise ValueError("Someone else is already working on this one.")
+
+    application.handled_by_id = admin.id
+    application.claimed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(application)
+    return application
+
+
+def release(db: Session, application: Application) -> Application:
+    """Put a row back in the queue without filing it."""
+    application.claimed_at = None
+    db.commit()
+    db.refresh(application)
+    return application
+
+
 def mark(
     db: Session,
     application: Application,
@@ -206,12 +256,19 @@ def mark(
     *,
     concierge_status: ConciergeStatus,
     note: str | None = None,
+    filed_via: FilingChannel | None = None,
 ) -> Application:
-    """Record what the admin did, and who did it."""
-    from datetime import datetime, timezone
+    """Record what the admin did, who did it, and how.
 
+    Tells the user, too. They asked us to apply on their behalf and then heard
+    nothing either way, which is the whole reason this queue felt broken from
+    the outside as well as from the inside.
+    """
     application.concierge_status = concierge_status
     application.handled_by_id = admin.id
+    application.claimed_at = None  # done with it either way
+    if filed_via is not None:
+        application.filed_via = filed_via
     if note is not None:
         application.concierge_note = note.strip() or None
     if concierge_status is ConciergeStatus.submitted and application.submitted_at is None:
@@ -219,7 +276,55 @@ def mark(
 
     db.commit()
     db.refresh(application)
+    _tell_the_user(db, application, concierge_status)
     return application
+
+
+def _tell_the_user(
+    db: Session, application: Application, status: ConciergeStatus
+) -> None:
+    """Say what actually happened, once it has actually happened.
+
+    Never sent ahead of the work. An email saying an application has been
+    filed, sent before it is filed, is a false statement to someone who paid
+    for the thing it describes — they may stop applying elsewhere on the
+    strength of it. The reassurance is worth having; it is worth having
+    truthfully, when the row is marked, which is when this runs.
+
+    Best-effort: a mail server that is down must not roll back the record of
+    work that was genuinely done.
+    """
+    if status not in (ConciergeStatus.submitted, ConciergeStatus.blocked):
+        return
+
+    user = db.get(User, application.candidate_id)
+    job = db.get(Job, application.job_id)
+    if not user or not job:
+        return
+
+    where = f"{job.title} at {job.company_name}" if job.company_name else job.title
+    if status is ConciergeStatus.submitted:
+        subject = f"Filed: {where}"
+        body = (
+            f"Hi {(user.full_name or '').split(' ')[0] or 'there'},\n\n"
+            f"Your application to {where} has been filed.\n\n"
+            "If they reply to us, we will pass it straight on to you.\n\n"
+            "— JobQuick AI"
+        )
+    else:
+        reason = application.concierge_note or "we could not complete it"
+        subject = f"Couldn't file: {where}"
+        body = (
+            f"Hi {(user.full_name or '').split(' ')[0] or 'there'},\n\n"
+            f"We could not file your application to {where}: {reason}\n\n"
+            "Your credits for it have not been used.\n\n"
+            "— JobQuick AI"
+        )
+
+    try:
+        notifications.send_email(user.email, subject, body)
+    except Exception:
+        logger.exception("Could not tell user=%s about application %s", user.id, application.id)
 
 
 def suggest_concierge_email(user: User) -> str:

@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { PageSpinner } from "@/components/ui/spinner";
 import { adminApi } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
-import type { ConciergeQueueItem, ConciergeStatus } from "@/lib/types";
+import type { ConciergeQueueItem, ConciergeStatus, FilingChannel } from "@/lib/types";
 
 const TABS: { value: ConciergeStatus | "all"; label: string }[] = [
   { value: "queued", label: "To do" },
@@ -81,10 +81,27 @@ function QueueRow({ row }: { row: ConciergeQueueItem }) {
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["admin", "concierge"] });
 
+  /* Asked at the moment the agent knows the answer, which is the only moment
+     anyone knows it. Defaults to nothing, so a hurried mark is never blocked
+     on it. */
+  const [channel, setChannel] = useState<FilingChannel | "">("");
+
+  const claim = useMutation({
+    mutationFn: (take: boolean) =>
+      take ? adminApi.claimConcierge(row.id) : adminApi.releaseConcierge(row.id),
+    onSuccess: (_r, take) => {
+      toast.success(take ? "Yours — nobody else can take it" : "Back in the queue");
+      invalidate();
+    },
+    onError: (e) =>
+      toast.error(e instanceof ApiError ? e.message : "Couldn't claim that one"),
+  });
+
   const mark = useMutation({
     mutationFn: (status: ConciergeStatus) =>
       adminApi.markConcierge(row.id, {
         concierge_status: status,
+        filed_via: channel || undefined,
         note: note.trim() || undefined,
         concierge_email: email.trim() || undefined,
       }),
@@ -125,6 +142,49 @@ function QueueRow({ row }: { row: ConciergeQueueItem }) {
             </a>
           </Button>
         )}
+        {/* The actions belong on the row. They used to live inside the
+            collapsed panel behind a button labelled "Letter & bullets",
+            so the thing an agent needs on every single row was hidden
+            under a label describing something else. */}
+        {row.claimed_by && !row.claimed_by_me ? (
+          <Badge tone="warning">{row.claimed_by} is on this</Badge>
+        ) : row.claimed_by_me ? (
+          <>
+            <select
+              aria-label="How did you file it?"
+              className="rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+              value={channel}
+              onChange={(e) => setChannel(e.target.value as FilingChannel | "")}
+            >
+              <option value="">How did you file it?</option>
+              <option value="email">Emailed the CV</option>
+              <option value="ats_form">ATS form (Greenhouse, Lever…)</option>
+              <option value="portal_login">Employer portal login</option>
+              <option value="job_board">Job board (Indeed, LinkedIn…)</option>
+              <option value="direct_outreach">Messaged someone there</option>
+              <option value="other">Something else</option>
+            </select>
+            <Button size="sm" onClick={() => mark.mutate("submitted")} disabled={mark.isPending}>
+              <Send className="h-3.5 w-3.5" /> Filed
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => mark.mutate("blocked")}
+              disabled={mark.isPending}
+            >
+              <XCircle className="h-3.5 w-3.5" /> Couldn't file
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => claim.mutate(false)}>
+              Put back
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" onClick={() => claim.mutate(true)} disabled={claim.isPending}>
+            I'm on this
+          </Button>
+        )}
+
         <Button size="sm" variant="ghost" onClick={() => setOpen(!open)}>
           {open ? "Hide details" : "Letter & bullets"}
         </Button>

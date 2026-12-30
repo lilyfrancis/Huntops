@@ -93,3 +93,25 @@ class OutreachStatus(str, enum.Enum):
     sent = "sent"
     draft_no_contact = "draft_no_contact"  # drafted, but no recruiter email was found to send to
     failed = "failed"
+
+
+class FilingChannel(str, enum.Enum):
+    """How a concierge application was actually submitted.
+
+    Recorded so the question "is this worth automating" has an answer drawn
+    from the real queue instead of a guess. The channels differ enormously in
+    how automatable they are: an email application is a message we could send
+    ourselves, a public ATS form is a form we could post, and a portal or
+    LinkedIn login is neither — those sites forbid automated access, so no
+    amount of engineering makes them safe to script.
+
+    Until a few hundred of these are recorded, any decision about building an
+    agent is a decision about a distribution nobody has measured.
+    """
+
+    email = "email"            # sent the CV to an address in the listing
+    ats_form = "ats_form"      # a public form: Greenhouse, Lever, Workable
+    portal_login = "portal_login"  # had to sign in to the employer's own site
+    job_board = "job_board"    # applied through Indeed, Jobberman, LinkedIn
+    direct_outreach = "direct_outreach"  # messaged someone at the company
+    other = "other"

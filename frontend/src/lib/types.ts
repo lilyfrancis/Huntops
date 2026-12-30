@@ -102,6 +102,7 @@ export interface Application {
   is_concierge: boolean;
   concierge_status: ConciergeStatus | null;
   concierge_note: string | null;
+  filed_via: FilingChannel | null;
   submitted_at: string | null;
   ai_match_score: number | null;
   created_at: string;
@@ -470,12 +471,28 @@ export interface ConciergeAllowance {
   credits: number;
 }
 
+/** How a concierge application was actually submitted. Recorded so the
+ *  question "is this worth automating" has an answer drawn from the real
+ *  queue rather than a guess. */
+export type FilingChannel =
+  | "email"
+  | "ats_form"
+  | "portal_login"
+  | "job_board"
+  | "direct_outreach"
+  | "other";
+
 export interface ConciergeQueueItem {
   id: string;
   created_at: string;
   concierge_status: ConciergeStatus | null;
   concierge_note: string | null;
   submitted_at: string | null;
+  filed_via: FilingChannel | null;
+  /** Who is holding this row, if anyone — a name, because the point of
+   *  showing it is that a colleague reads it and moves to another row. */
+  claimed_by: string | null;
+  claimed_by_me: boolean;
   candidate_id: string;
   candidate_name: string;
   candidate_email: string;

@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.enums import ApplicationStatus, ConciergeStatus
+from app.models.enums import ApplicationStatus, ConciergeStatus, FilingChannel
 
 
 class ApplicationCreate(BaseModel):
@@ -94,6 +94,12 @@ class ConciergeQueueItem(BaseModel):
     concierge_status: ConciergeStatus | None
     concierge_note: str | None
     submitted_at: datetime | None
+    filed_via: FilingChannel | None
+
+    # Who is on it, if anyone. A name rather than an id: the point of showing
+    # it is that a second person reads it and moves to another row.
+    claimed_by: str | None = None
+    claimed_by_me: bool = False
 
     candidate_id: uuid.UUID
     candidate_name: str
@@ -118,6 +124,11 @@ class ConciergeUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
     # Recorded here because setting it is part of filing the first one.
     concierge_email: str | None = None
+    # Asked for at the moment the agent knows the answer, which is the only
+    # moment anyone does. Optional, so a hurried mark is never blocked on it:
+    # a queue that refuses finished work in order to collect a statistic
+    # stops being worked.
+    filed_via: FilingChannel | None = None
 
 
 class ApplicationStatusAdminUpdate(BaseModel):

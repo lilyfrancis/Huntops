@@ -5,6 +5,7 @@ import type {
   ApplicationStatus,
   ConciergeQueueItem,
   ConciergeStatus,
+  FilingChannel,
   PurchaseReport,
   AdminAnalytics,
   AlertMailbox,
@@ -61,9 +62,18 @@ export const adminApi = {
     api.get<ConciergeQueueItem[]>(
       `/api/admin/concierge${status === "all" ? "?status=" : `?status=${status}`}`
     ),
+  claimConcierge: (id: string) =>
+    api.post<Application>(`/api/admin/concierge/${id}/claim`, {}),
+  releaseConcierge: (id: string) =>
+    api.post<Application>(`/api/admin/concierge/${id}/release`, {}),
   markConcierge: (
     id: string,
-    payload: { concierge_status: ConciergeStatus; note?: string; concierge_email?: string }
+    payload: {
+      concierge_status: ConciergeStatus;
+      note?: string;
+      concierge_email?: string;
+      filed_via?: FilingChannel;
+    }
   ) => api.patch<Application>(`/api/admin/concierge/${id}`, payload),
   setConciergeEmployerStatus: (id: string, payload: { status: ApplicationStatus; note?: string }) =>
     api.patch<Application>(`/api/admin/concierge/${id}/status`, payload),
