@@ -24,8 +24,9 @@ def main() -> int:
 
     db = SessionLocal()
     try:
-        record = paystack.verify_transaction(args.reference)
-        data = record.get("data") or {}
+        # The transaction itself: _request already unwraps Paystack's "data"
+        # envelope and raises on a failed call.
+        data = paystack.verify_transaction(args.reference)
         status = (data.get("status") or "?").lower()
         email = ((data.get("customer") or {}).get("email") or "").strip().lower()
         amount = (data.get("amount") or 0) / 100
@@ -33,7 +34,11 @@ def main() -> int:
 
         print(f"\nPaystack says: {status}, {currency} {amount:,.0f}, paid by {email or '(no email)'}")
         if status != "success":
-            print("Not a completed payment. Nothing to grant.")
+            print(f"Not a completed payment ({status}). Nothing to grant.")
+            if status == "?":
+                print("Paystack returned a transaction with no status, which")
+                print("should not happen. Check the reference is from this")
+                print("account and that PAYSTACK_SECRET_KEY is the live key.")
             return 1
 
         user = db.query(User).filter(User.email == email).first() if email else None

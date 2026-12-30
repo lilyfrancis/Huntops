@@ -503,8 +503,10 @@ def claim_payment(db: Session, user: User, reference: str) -> dict:
     if not reference:
         raise NotPaid("No payment reference.")
 
-    record = paystack.verify_transaction(reference)
-    data = record.get("data") or {}
+    # verify_transaction returns the transaction itself: _request already
+    # unwraps Paystack's "data" envelope and raises on a failed call. Looking
+    # for "data" inside it found nothing, so every claim silently failed.
+    data = paystack.verify_transaction(reference)
     if (data.get("status") or "").lower() != "success":
         raise NotPaid("Paystack has not recorded this payment as successful.")
 

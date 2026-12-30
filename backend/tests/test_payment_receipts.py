@@ -122,11 +122,9 @@ def test_the_buyer_can_claim_their_own_payment(client, db_session, monkeypatch):
 
     buyer = register_user(client, email="claimer@realmail.co")
     monkeypatch.setattr(billing.paystack, "verify_transaction", lambda ref: {
-        "data": {
-            "status": "success", "reference": ref,
-            "customer": {"email": "claimer@realmail.co"},
-            "metadata": {"credits": 20, "pack": "taste"},
-        }
+        "status": "success", "reference": ref,
+        "customer": {"email": "claimer@realmail.co"},
+        "metadata": {"credits": 20, "pack": "taste"},
     })
 
     body = client.post(
@@ -145,11 +143,9 @@ def test_claiming_twice_grants_once(client, db_session, monkeypatch):
 
     buyer = register_user(client, email="twice@realmail.co")
     monkeypatch.setattr(billing.paystack, "verify_transaction", lambda ref: {
-        "data": {
-            "status": "success", "reference": ref,
-            "customer": {"email": "twice@realmail.co"},
-            "metadata": {"credits": 20, "pack": "taste"},
-        }
+        "status": "success", "reference": ref,
+        "customer": {"email": "twice@realmail.co"},
+        "metadata": {"credits": 20, "pack": "taste"},
     })
     headers = auth_headers(buyer["access_token"])
 
@@ -168,11 +164,9 @@ def test_nobody_can_claim_somebody_else_payment(client, db_session, monkeypatch)
     register_user(client, email="payer@realmail.co")
     thief = register_user(client, email="thief@realmail.co")
     monkeypatch.setattr(billing.paystack, "verify_transaction", lambda ref: {
-        "data": {
-            "status": "success", "reference": ref,
-            "customer": {"email": "payer@realmail.co"},
-            "metadata": {"credits": 20, "pack": "taste"},
-        }
+        "status": "success", "reference": ref,
+        "customer": {"email": "payer@realmail.co"},
+        "metadata": {"credits": 20, "pack": "taste"},
     })
 
     resp = client.post(
@@ -189,9 +183,7 @@ def test_an_abandoned_checkout_grants_nothing(client, db_session, monkeypatch):
     from tests.conftest import auth_headers, register_user
 
     buyer = register_user(client, email="abandoned@realmail.co")
-    monkeypatch.setattr(billing.paystack, "verify_transaction", lambda ref: {
-        "data": {"status": "abandoned", "reference": ref}
-    })
+    monkeypatch.setattr(billing.paystack, "verify_transaction", lambda ref: {"status": "abandoned", "reference": ref})
 
     resp = client.post(
         "/api/billing/claim", json={"reference": "T-gone"},
@@ -199,3 +191,44 @@ def test_an_abandoned_checkout_grants_nothing(client, db_session, monkeypatch):
     )
 
     assert resp.status_code == 402
+
+
+# ---------- the shape Paystack actually sends ----------
+
+def test_a_claim_works_against_a_real_paystack_response(client, db_session):
+    """Every mock in this file hand-wrote what verify_transaction returns,
+    and every one of them got it wrong the same way: wrapping the
+    transaction in the "data" envelope that _request has already stripped.
+    So the tests passed while every real claim silently found nothing.
+
+    This one answers Paystack's HTTP call in the shape Paystack really
+    sends, so the unwrapping is exercised rather than assumed.
+    """
+    import httpx
+    import respx
+
+    from tests.conftest import auth_headers, register_user
+
+    buyer = register_user(client, email="realshape@realmail.co")
+
+    with respx.mock:
+        respx.get(url__regex=r".*/transaction/verify/T-real").mock(
+            return_value=httpx.Response(200, json={
+                "status": True,
+                "message": "Verification successful",
+                "data": {
+                    "status": "success",
+                    "reference": "T-real",
+                    "amount": 200000,
+                    "currency": "NGN",
+                    "customer": {"email": "realshape@realmail.co"},
+                    "metadata": {"credits": 20, "pack": "taste"},
+                },
+            })
+        )
+        body = client.post(
+            "/api/billing/claim", json={"reference": "T-real"},
+            headers=auth_headers(buyer["access_token"]),
+        ).json()
+
+    assert body["granted"] == 20, body
