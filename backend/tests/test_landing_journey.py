@@ -389,3 +389,31 @@ def test_an_import_without_a_slug_still_works(client, db_session):
 
     assert result["created"] == 1
     assert db_session.query(Job).filter(Job.title == "Plain").one().slug is None
+
+
+# ---------- the page and the database must agree ----------
+
+def test_every_advertised_job_has_a_listing_to_point_at():
+    """A job on the landing page with no listing behind it takes 5 credits
+    to reveal a company we do not hold, and queues an application with no
+    address for whoever files it. Three were dropped from the page for
+    exactly that reason; this is what stops them creeping back.
+    """
+    import csv
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    page = (root / "frontend/public/remote-jobs.html").read_text()
+    block = re.search(r"var JOBS = \[(.*?)\n\];", page, re.S)
+    assert block, "the landing page's JOBS list moved or was renamed"
+    advertised = set(re.findall(r"\{id:'([a-z0-9-]+)'", block.group(1)))
+
+    with (root / "landing-jobs.csv").open() as f:
+        importable = {row["slug"] for row in csv.DictReader(f)}
+
+    missing = advertised - importable
+    assert not missing, (
+        f"These are advertised with no listing to import: {', '.join(sorted(missing))}. "
+        f"Add them to landing-jobs.csv, or take them off the page."
+    )
