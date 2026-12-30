@@ -493,6 +493,10 @@ export interface ConciergeQueueItem {
    *  showing it is that a colleague reads it and moves to another row. */
   claimed_by: string | null;
   claimed_by_me: boolean;
+  /** The CV, which the queue did not hand over at all. */
+  cv_file_name: string | null;
+  has_cv_file: boolean;
+  cv_text: string | null;
   candidate_id: string;
   candidate_name: string;
   candidate_email: string;

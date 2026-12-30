@@ -69,12 +69,18 @@ Respond ONLY with JSON:
 }}"""
 
 
-def generate(db: Session, user: User, job: Job, *, force: bool = False) -> ApplicationDraft:
+def generate(
+    db: Session, user: User, job: Job, *, force: bool = False, charge: bool = True
+) -> ApplicationDraft:
     """The tailored draft for this job, from cache unless asked to redo it.
 
     Charged on generation only. A user who opens the same job three times,
     or edits their letter, pays once — the cost is the model call, and we
     only make it once.
+
+    `charge=False` is for the concierge, where the fifteen credits already
+    taken are for filing the application and the letter is part of what that
+    buys. Billing again there would charge twice for one request.
     """
     existing = (
         db.query(ApplicationDraft)
@@ -109,7 +115,8 @@ def generate(db: Session, user: User, job: Job, *, force: bool = False) -> Appli
     existing.bullets = drafted.bullets
     existing.edited = False
 
-    adjust_credits(db, user, action="tailor", amount=-settings.TAILOR_CREDIT_COST)
+    if charge:
+        adjust_credits(db, user, action="tailor", amount=-settings.TAILOR_CREDIT_COST)
     db.commit()
     db.refresh(existing)
     return existing

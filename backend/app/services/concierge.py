@@ -26,7 +26,7 @@ from app.models.application_draft import ApplicationDraft
 from app.models.enums import ConciergeStatus, FilingChannel, SubscriptionTier
 from app.models.job import Job
 from app.models.user import User
-from app.services import notifications
+from app.services import notifications, tailoring
 from app.services import entitlements
 from app.services.credits import adjust_credits, can_afford
 
@@ -102,6 +102,24 @@ def request(db: Session, user: User, job: Job) -> Application:
         .filter(ApplicationDraft.user_id == user.id, ApplicationDraft.job_id == job.id)
         .first()
     )
+
+    # Write one if they have not already. Filing an untailored application
+    # is what a person does for themselves in a hurry; it is not what they
+    # paid us for, and until now fifteen credits bought a form filled from a
+    # raw CV unless they had separately spent ten more on a letter. Most
+    # will not have, so the premium thing was worse than doing it by hand.
+    #
+    # Never fatal. A model that is down or out of credit must not swallow a
+    # paid request — the application still queues, and whoever files it
+    # writes the letter instead. The charge is for filing it, not for this.
+    if draft is None and settings.CONCIERGE_WRITES_LETTER:
+        try:
+            draft = tailoring.generate(db, user, job, charge=False)
+        except Exception:
+            logger.warning(
+                "Could not write a letter for user=%s job=%s; queuing without one",
+                user.id, job.id, exc_info=True,
+            )
 
     application = Application(
         job_id=job.id,

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
@@ -43,6 +43,21 @@ class Resume(Base):
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     file_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The document itself, not only the text pulled out of it.
+    #
+    # An employer's form asks for a file. Until this existed the product
+    # could promise to apply on somebody's behalf and then had nothing to
+    # upload — the CV had been read, scored, tailored against, and thrown
+    # away. Whoever filed the application was reconstructing a document from
+    # extracted text, which is not the CV the person wrote.
+    #
+    # Held in the row rather than on a disk or in a bucket: uploads are
+    # capped at five megabytes, there is one per person, and a column comes
+    # with the backups and the access rules already written. If this ever
+    # outgrows that, it moves — but a storage subsystem added before it is
+    # needed is one more thing to configure wrongly.
+    file_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    content_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     raw_text: Mapped[str] = mapped_column(Text, nullable=False)
 
     # "parsed" | "pending" | "failed". Whether the model has read this CV yet.

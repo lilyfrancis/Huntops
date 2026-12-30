@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,7 @@ from app.models.alert_sender import AlertSender
 from app.models.application import Application
 from app.models.email_sync_run import EmailSyncRun
 from app.models.credit_ledger import CreditLedgerEntry
+from app.models.resume import Resume
 from app.models.enums import ConciergeStatus, JobStatus, OutreachStatus, SubscriptionTier, UserRole
 from app.models.ingestion_run import IngestionRun
 from app.models.job import Job
@@ -672,6 +673,26 @@ def concierge_queue(
     found = rows.order_by(Application.created_at).all()
     # One query for the names of everyone holding a row, rather than one per
     # row: a queue page should not cost fifty round trips to say who is busy.
+    # One query for everyone's CV rather than one per row. The bytes are
+    # deliberately not loaded — only whether there are any — because a queue
+    # page would otherwise drag fifty documents across the wire to draw a
+    # download button.
+    seeker_ids = {u.id for _, u, _ in found}
+    cvs = {
+        r.user_id: (r.file_name, r.has_file, r.raw_text)
+        for r in (
+            db.query(
+                Resume.user_id,
+                Resume.file_name,
+                (Resume.file_bytes.isnot(None)).label("has_file"),
+                Resume.raw_text,
+            )
+            .filter(Resume.user_id.in_(seeker_ids), Resume.is_primary.is_(True))
+            .all()
+            if seeker_ids
+            else []
+        )
+    }
     holder_ids = {a.handled_by_id for a, _, _ in found if a.handled_by_id}
     holders = {
         u.id: (u.full_name or u.email)
@@ -707,6 +728,9 @@ def concierge_queue(
             source=job.source,
             source_url=job.source_url,
             cover_letter=application.cover_letter,
+            cv_file_name=(cvs.get(user.id) or (None, None, None))[0],
+            has_cv_file=bool((cvs.get(user.id) or (None, None, None))[1]),
+            cv_text=(cvs.get(user.id) or (None, None, None))[2],
             tailored_bullets=list(application.tailored_bullets),
         )
         for application, user, job in found
@@ -735,6 +759,43 @@ def update_concierge(
         db, application, current_user,
         concierge_status=payload.concierge_status, note=payload.note,
         filed_via=payload.filed_via,
+    )
+
+
+@router.get("/concierge/{application_id}/cv")
+def concierge_cv(
+    application_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Response:
+    """The candidate's CV, for the person filing their application.
+
+    Reached through the application rather than the user, so the queue is
+    the only way in: an admin fetching a CV is doing it because a row asked
+    them to, and the URL says which row.
+    """
+    application = db.get(Application, application_id)
+    if not application or not application.is_concierge:
+        raise HTTPException(status_code=404, detail="Concierge application not found")
+
+    resume = (
+        db.query(Resume)
+        .filter(Resume.user_id == application.candidate_id, Resume.is_primary.is_(True))
+        .first()
+    )
+    if not resume or not resume.file_bytes:
+        raise HTTPException(
+            status_code=404,
+            detail="No CV file for this candidate — they uploaded before we kept the document.",
+        )
+
+    name = (resume.file_name or "cv.pdf").replace('"', "")
+    return Response(
+        content=resume.file_bytes,
+        media_type=resume.content_type or "application/octet-stream",
+        # attachment, not inline: a browser rendering somebody's CV in a tab
+        # is one stray screen-share away from being a problem.
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
 
 

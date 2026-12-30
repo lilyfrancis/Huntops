@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { CheckCircle2, ExternalLink, Send, XCircle } from "lucide-react";
+import { CheckCircle2, Download, ExternalLink, Send, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -185,13 +185,53 @@ function QueueRow({ row }: { row: ConciergeQueueItem }) {
           </Button>
         )}
 
+        {/* The document the application is made of. It was not on this page
+            at all, so whoever filed an application was working without it. */}
+        {row.has_cv_file ? (
+          <Button size="sm" variant="outline" asChild>
+            <a
+              href={`/api/admin/concierge/${row.id}/cv`}
+              download={row.cv_file_name ?? "cv.pdf"}
+            >
+              <Download className="h-3.5 w-3.5" /> CV
+            </a>
+          </Button>
+        ) : (
+          <Badge tone="warning">no CV file</Badge>
+        )}
+
         <Button size="sm" variant="ghost" onClick={() => setOpen(!open)}>
-          {open ? "Hide details" : "Letter & bullets"}
+          {open ? "Hide details" : "CV text & letter"}
         </Button>
       </div>
 
       {open && (
         <div className="mt-3 space-y-3 rounded-lg border border-border bg-surface-2 p-3">
+          {/* Plenty of forms want the CV pasted into a box rather than
+              uploaded, and retyping it from a PDF is how an application
+              acquires typos that are not the candidate's. */}
+          {row.cv_text && (
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-faint">
+                  CV text
+                </p>
+                <button
+                  type="button"
+                  className="text-xs text-accent hover:underline"
+                  onClick={() => {
+                    navigator.clipboard.writeText(row.cv_text ?? "");
+                    toast.success("CV text copied");
+                  }}
+                >
+                  Copy
+                </button>
+              </div>
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded border border-line bg-surface p-2 text-xs text-ink-muted">
+                {row.cv_text}
+              </pre>
+            </div>
+          )}
           <div>
             <Label htmlFor={`email-${row.id}`}>Apply under</Label>
             <Input

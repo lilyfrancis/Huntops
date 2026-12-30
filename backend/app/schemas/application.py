@@ -38,6 +38,7 @@ class ApplicationOut(BaseModel):
     candidate_email: str
     cover_letter: str | None
     tailored_bullets: list[str]
+
     status: ApplicationStatus
     is_concierge: bool
     concierge_status: ConciergeStatus | None
@@ -117,6 +118,16 @@ class ConciergeQueueItem(BaseModel):
 
     cover_letter: str | None
     tailored_bullets: list[str]
+
+    # The CV, which the queue did not hand over at all. Somebody was being
+    # asked to apply on another person's behalf without the document the
+    # application is made of.
+    cv_file_name: str | None = None
+    has_cv_file: bool = False
+    # The extracted text as well as the file: plenty of forms want it pasted
+    # into a box rather than uploaded, and retyping it from a PDF is how an
+    # application acquires typos that are not the candidate's.
+    cv_text: str | None = None
 
 
 class ConciergeUpdate(BaseModel):

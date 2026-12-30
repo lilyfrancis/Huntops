@@ -103,6 +103,10 @@ async def upload_resume(
         resume.label = label[:80]
 
     resume.file_name = file.filename
+    # Kept so that whoever files an application on this person's behalf has
+    # the document the employer asked for, rather than text to retype.
+    resume.file_bytes = file_bytes
+    resume.content_type = file.content_type
     resume.raw_text = resume_text
     if parsed is not None:
         resume.parse_status = "parsed"

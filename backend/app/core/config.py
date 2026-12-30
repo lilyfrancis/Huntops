@@ -196,6 +196,10 @@ class Settings(BaseSettings):
     # work that does not get cheaper with volume is the worst thing to give
     # away during an ad campaign. A free account marks its own applications
     # instead, which costs nothing to serve.
+    # Write the cover letter when somebody asks us to apply, rather than
+    # leaving the queue to be worked from a raw CV. One model call per paid
+    # application: the cost scales with revenue, not with signups.
+    CONCIERGE_WRITES_LETTER: bool = True
     CONCIERGE_CREDIT_COST: int = 15
     # What a non-Elite account gets, ever. Enough to feel what it does and
     # see it land, not enough to run a job hunt on. Credits are charged on
