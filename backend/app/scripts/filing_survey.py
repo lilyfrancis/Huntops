@@ -61,6 +61,9 @@ def main() -> int:
             print()
             return 0
 
+        resolved = query.filter(Job.apply_url.isnot(None)).count()
+        unresolved = query.filter(Job.apply_url.is_(None)).count()
+
         counts: Counter[str] = Counter()
         why: dict[str, str] = {}
         automatable = 0
@@ -69,7 +72,15 @@ def main() -> int:
 
         for job in query.yield_per(500):
             total += 1
-            route = route_for(source_url=job.source_url, description=job.description)
+            # The resolved application where we have it, the aggregator's
+            # page where we do not. Classifying on source_url put every
+            # listing in "aggregator" and reported that nothing at all
+            # could be automated — which was true of the URL, not of the
+            # job. Resolve first, then ask this question.
+            route = route_for(
+                source_url=job.apply_url or job.source_url,
+                description=job.description,
+            )
             counts[route.channel] += 1
             why.setdefault(route.channel, route.why)
             if route.automatable:
@@ -89,7 +100,20 @@ def main() -> int:
             print(f"{channel:<16}{n:>8,}{n / total:>7.0%}  {why[channel]}")
 
         print("-" * 78)
-        print(f"\nA machine could apply to {automatable:,} of {total:,} ({automatable / total:.0%}).\n")
+        if unresolved:
+            print(
+                f"\n{resolved:,} listing(s) carry a resolved application link, "
+                f"{unresolved:,} do not. The unresolved ones are classified on"
+            )
+            print(
+                "the aggregator's page, which understates what is reachable.\n"
+                "Run resolve_apply_links to resolve more of them."
+            )
+
+        print(
+            f"\nA machine could apply to {automatable:,} of {total:,} "
+            f"({automatable / total:.0%}).\n"
+        )
 
         if automatable / total < 0.2:
             print(

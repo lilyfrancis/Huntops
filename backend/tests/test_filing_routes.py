@@ -170,3 +170,57 @@ def test_the_survey_can_list_its_hosts(client, db_session, capsys):
         sys.argv = argv
 
     assert "arbeitnow.fr" in capsys.readouterr().out
+
+
+# ---------- surveying the application, not the page about it ----------
+
+def test_a_resolved_listing_is_classified_on_where_you_apply(client, db_session, capsys):
+    """Classifying on source_url put every listing in 'aggregator' and
+    reported that nothing at all could be automated — true of the URL, not
+    of the job."""
+    import sys
+
+    from app.scripts import filing_survey
+
+    db_session.add(Job(
+        title="Engineer", company_name="Acme", location="Remote", description="d",
+        source="arbeitnow", source_url="https://www.arbeitnow.com/jobs/x",
+        apply_url="https://boards.greenhouse.io/acme/jobs/9",
+        status=JobStatus.active, job_type=JobType.full_time,
+        experience_level=ExperienceLevel.senior,
+    ))
+    db_session.commit()
+
+    argv = sys.argv
+    sys.argv = ["filing_survey"]
+    try:
+        filing_survey.main()
+    finally:
+        sys.argv = argv
+
+    out = capsys.readouterr().out
+    assert "ats_form" in out
+    assert "aggregator" not in out
+
+
+def test_an_unresolved_listing_says_the_number_understates_things(client, db_session, capsys):
+    import sys
+
+    from app.scripts import filing_survey
+
+    db_session.add(Job(
+        title="Analyst", company_name="B", location="Remote", description="d",
+        source="jobicy", source_url="https://jobicy.com/jobs/2",
+        status=JobStatus.active, job_type=JobType.full_time,
+        experience_level=ExperienceLevel.mid,
+    ))
+    db_session.commit()
+
+    argv = sys.argv
+    sys.argv = ["filing_survey"]
+    try:
+        filing_survey.main()
+    finally:
+        sys.argv = argv
+
+    assert "understates what is reachable" in capsys.readouterr().out

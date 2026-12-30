@@ -40,6 +40,11 @@ ATS_HOSTS = (
     "greenhouse.io", "lever.co", "workable.com", "ashbyhq.com", "bamboohr.com",
     "recruitee.com", "teamtailor.com", "breezy.hr", "smartrecruiters.com",
     "jazz.co", "applytojob.com", "personio.com", "workday.com", "icims.com",
+    # Added from what the resolver actually turned up in this database,
+    # rather than from a list of what the market is supposed to use.
+    "join.com", "pinpointhq.com", "jobvite.com", "taleo.net", "myworkdayjobs.com",
+    "successfactors.com", "eightfold.ai", "rippling.com", "factorialhr.com",
+    "hibob.com", "comeet.co", "workforcenow.adp.com", "paylocity.com",
 )
 
 # Sites whose terms forbid automated access. Listed by name because the
