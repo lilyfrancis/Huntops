@@ -27,8 +27,22 @@ function rate(part: number, whole: number): string {
   return `${Math.round((part / whole) * 100)}%`;
 }
 
+/** "pack:starter" and "pro_pass" are storage keys, not something to show. */
+function packLabel(item: string): string {
+  if (item === "unrecorded") return "Before this was recorded";
+  const cleaned = item.replace(/^pack:/, "").replace(/_/g, " ");
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
 export function AnalyticsPage() {
   const { data, isLoading } = useQuery({ queryKey: ["admin", "analytics"], queryFn: adminApi.analytics });
+  /* A separate call rather than a field on the analytics payload: this one
+     reads the whole ledger, and the funnel above it should not wait on a
+     table that grows with every credit spent. */
+  const { data: purchases } = useQuery({
+    queryKey: ["admin", "purchases"],
+    queryFn: adminApi.purchases,
+  });
 
   if (isLoading || !data) return <PageSpinner />;
 
@@ -101,6 +115,71 @@ export function AnalyticsPage() {
             sub={`${data.growth.visitors.toLocaleString()} distinct browsers`}
           />
         </div>
+
+        <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          What people bought
+        </h3>
+
+        {!purchases || purchases.items.length === 0 ? (
+          <p className="mb-8 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+            No sales yet.
+          </p>
+        ) : (
+          <div className="mb-8 overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Package</th>
+                  <th className="px-4 py-3 text-right font-medium">Buyers</th>
+                  <th className="px-4 py-3 text-right font-medium">Purchases</th>
+                  <th className="px-4 py-3 text-right font-medium">Credits given</th>
+                  <th className="px-4 py-3 text-right font-medium">Revenue</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {purchases.items.map((row) => (
+                  <tr
+                    key={`${row.item}|${row.currency}`}
+                    className={row.item === "unrecorded" ? "text-muted-foreground" : undefined}
+                  >
+                    <td className="px-4 py-3">{packLabel(row.item)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.buyers}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.purchases}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {row.credits_granted.toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {/* Null for sales made before the amount was stored.
+                          A dash, not a zero: we do not know what they paid,
+                          and a zero would read as "nothing". */}
+                      {row.revenue ?? "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              {purchases.totals.length > 0 && (
+                <tfoot className="border-t bg-muted/30 text-sm font-medium">
+                  {purchases.totals.map((total) => (
+                    <tr key={total.currency}>
+                      <td className="px-4 py-3" colSpan={4}>
+                        Total · {purchases.paying_users} paying{" "}
+                        {purchases.paying_users === 1 ? "account" : "accounts"}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">{total.revenue}</td>
+                    </tr>
+                  ))}
+                </tfoot>
+              )}
+            </table>
+            {purchases.unpriced_purchases > 0 && (
+              <p className="border-t px-4 py-3 text-xs text-muted-foreground">
+                {purchases.unpriced_purchases} sale
+                {purchases.unpriced_purchases === 1 ? "" : "s"} predate this record and carry no
+                amount, so the total above is lower than what actually came in.
+              </p>
+            )}
+          </div>
+        )}
 
         <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           By source and ad

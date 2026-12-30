@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { FlaskConical, ShieldBan, ShieldCheck, Users as UsersIcon } from "lucide-react";
@@ -10,9 +11,34 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { adminApi } from "@/lib/api";
 import { humanize } from "@/lib/labels";
 
+/** "pack:starter" and "pro_pass" are storage keys, not something to show. */
+function packLabel(item: string): string {
+  if (item === "unrecorded") return "before this was recorded";
+  return humanize(item.replace(/^pack:/, "").replace(/_/g, " "));
+}
+
 export function UsersPage() {
   const queryClient = useQueryClient();
-  const { data: users, isLoading } = useQuery({ queryKey: ["admin", "users"], queryFn: () => adminApi.users() });
+  /* Four slices of the same list rather than four pages. "Paid" and
+     "Free plan" are deliberately different questions: someone whose 30-day
+     pass lapsed is back on the free tier and is still a customer, and a
+     filter that only knew about tiers would file them with people who have
+     never paid anything. */
+  const [filter, setFilter] = useState<"all" | "paid" | "unpaid" | "free" | "pro" | "elite">("all");
+  const [sort, setSort] = useState<"newest" | "spend" | "credits" | "name">("newest");
+  const [search, setSearch] = useState("");
+
+  const query = (() => {
+    if (filter === "paid") return { paid: true };
+    if (filter === "unpaid") return { paid: false };
+    if (filter === "all") return {};
+    return { plan: filter };
+  })();
+
+  const { data: users, isLoading } = useQuery({
+    queryKey: ["admin", "users", filter, sort, search],
+    queryFn: () => adminApi.users({ ...query, sort, q: search || undefined }),
+  });
 
   const approveMutation = useMutation({
     mutationFn: (id: string) => adminApi.approveUser(id),
@@ -45,6 +71,54 @@ export function UsersPage() {
     <div>
       <PageHeader eyebrow="Accounts" title="Users" />
 
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        {([
+          ["all", "Everyone"],
+          ["paid", "Have paid"],
+          ["unpaid", "Never paid"],
+          ["free", "On free"],
+          ["pro", "On Pro"],
+          ["elite", "On Elite"],
+        ] as const).map(([value, label]) => (
+          <Button
+            key={value}
+            size="sm"
+            variant={filter === value ? "solid" : "outline"}
+            onClick={() => setFilter(value)}
+          >
+            {label}
+          </Button>
+        ))}
+
+        <select
+          className="ml-auto rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as typeof sort)}
+        >
+          <option value="newest">Newest first</option>
+          <option value="spend">Biggest spend</option>
+          <option value="credits">Most credits</option>
+          <option value="name">Name</option>
+        </select>
+
+        <input
+          className="rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+          placeholder="Search name or email"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+
+      {sort === "spend" && (
+        /* Spend lives in the ledger rather than on the user, so it orders
+           the page it fetched, not the whole table. Said out loud, because
+           a sort that quietly means something narrower than its label is a
+           trap. */
+        <p className="mb-3 text-xs text-ink-muted">
+          Sorted within this page of results.
+        </p>
+      )}
+
       {isLoading ? (
         <PageSpinner />
       ) : !users || users.length === 0 ? (
@@ -56,8 +130,17 @@ export function UsersPage() {
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-ink">{u.full_name}</p>
                 <p className="truncate text-xs text-ink-muted">{u.email}</p>
+                {u.purchases > 0 && (
+                  <p className="truncate text-xs text-good">
+                    {u.spend ?? `${u.purchases} purchase${u.purchases === 1 ? "" : "s"}`}
+                    {u.last_item ? ` · last: ${packLabel(u.last_item)}` : ""}
+                  </p>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                <Badge tone={u.subscription_tier === "free" ? "neutral" : "good"}>
+                  {humanize(u.subscription_tier)}
+                </Badge>
                 <Badge tone="neutral">{humanize(u.role)}</Badge>
                 {!u.is_approved && <Badge tone="warning">Pending</Badge>}
                 {u.is_test && <Badge tone="neutral">Test</Badge>}

@@ -31,6 +31,11 @@ settings = get_settings()
 # they are the same person on the same ad, still paying.
 PAID_ACTION_PREFIXES = ("paystack_pass:", "paystack_subscription:", "paystack_renewal:")
 
+# Every ledger action that is a sale. Buying credits is real money but is not
+# a tier upgrade, so it belongs here and not above: the funnel's "paid
+# upgrades" column would otherwise count a top-up as a conversion to a plan.
+PURCHASE_ACTION_PREFIXES = PAID_ACTION_PREFIXES + ("paystack_credits:",)
+
 # Today plus the six days before it. "Last 7 days" reads as a week of
 # trading including the one in progress, not a 168-hour window ending now,
 # which would put part of a day eight days back into the figure.
@@ -296,3 +301,144 @@ def prune_visits(db: Session, *, now: datetime | None = None) -> int:
     if removed:
         logger.info("Pruned %d visit row(s) older than %s", removed, cutoff.date())
     return removed
+
+
+# ---------------------------------------------------------------------------
+# What people bought
+# ---------------------------------------------------------------------------
+#
+# Read from the ledger's purchase columns rather than worked out from
+# settings. Prices move — the packs were repriced and a plan's grant changed
+# within a week — so a revenue figure derived from today's price list would
+# misreport every earlier sale.
+
+
+def is_a_sale():
+    """Ledger rows that are a purchase, on both Postgres and SQLite."""
+    return or_(*[CreditLedgerEntry.action.startswith(p) for p in PURCHASE_ACTION_PREFIXES])
+
+
+def _money_label(minor: int, currency: str | None) -> str:
+    """Minor units back to something a person reads."""
+    return f"{(currency or '').upper()} {minor / 100:,.2f}".strip()
+
+
+def purchase_report(db: Session) -> dict:
+    """Per item: how many bought it, how often, and what came in.
+
+    Rows with no item are purchases made before this was recorded. They are
+    reported as their own line rather than dropped, because a total that
+    silently omits them is worse than one that says how much it cannot
+    account for.
+    """
+    rows = (
+        db.query(
+            CreditLedgerEntry.purchase_item,
+            CreditLedgerEntry.purchase_currency,
+            func.count(CreditLedgerEntry.id),
+            func.count(func.distinct(CreditLedgerEntry.user_id)),
+            func.sum(func.coalesce(CreditLedgerEntry.purchase_amount, 0)),
+            func.sum(CreditLedgerEntry.amount),
+        )
+        .filter(is_a_sale())
+        .group_by(CreditLedgerEntry.purchase_item, CreditLedgerEntry.purchase_currency)
+        .all()
+    )
+
+    items: list[dict] = []
+    for item, currency, purchases, buyers, minor, credits in rows:
+        minor = int(minor or 0)
+        items.append(
+            {
+                "item": item or "unrecorded",
+                "currency": currency,
+                "purchases": int(purchases),
+                "buyers": int(buyers),
+                "revenue_minor": minor,
+                "revenue": _money_label(minor, currency) if currency else None,
+                "credits_granted": int(credits or 0),
+            }
+        )
+
+    # Biggest earner first; a line we cannot price sorts last whatever its
+    # count, because it is the one figure nobody should act on.
+    items.sort(key=lambda r: (r["item"] == "unrecorded", -r["revenue_minor"], -r["purchases"]))
+
+    by_currency: dict[str, int] = {}
+    for row in items:
+        if row["currency"]:
+            by_currency[row["currency"]] = by_currency.get(row["currency"], 0) + row["revenue_minor"]
+
+    return {
+        "items": items,
+        "paying_users": len(
+            {r[0] for r in db.query(CreditLedgerEntry.user_id).filter(is_a_sale()).distinct()}
+        ),
+        "totals": [
+            {"currency": code, "revenue_minor": minor, "revenue": _money_label(minor, code)}
+            for code, minor in sorted(by_currency.items())
+        ],
+        "unpriced_purchases": sum(r["purchases"] for r in items if r["item"] == "unrecorded"),
+    }
+
+
+def purchases_for(db: Session, user_ids: list) -> dict:
+    """Each user's buying history, in one query rather than one per row.
+
+    The admin Users page renders fifty at a time; a lookup per row is fifty
+    round trips to say the same thing.
+    """
+    if not user_ids:
+        return {}
+
+    rows = (
+        db.query(
+            CreditLedgerEntry.user_id,
+            func.count(CreditLedgerEntry.id),
+            func.sum(func.coalesce(CreditLedgerEntry.purchase_amount, 0)),
+            func.max(CreditLedgerEntry.created_at),
+        )
+        .filter(
+            CreditLedgerEntry.user_id.in_(user_ids),
+            is_a_sale(),
+        )
+        .group_by(CreditLedgerEntry.user_id)
+        .all()
+    )
+    summary = {
+        uid: {
+            "purchases": int(count),
+            "spend_minor": int(minor or 0),
+            "last_purchase_at": last,
+            "last_item": None,
+            "currency": None,
+        }
+        for uid, count, minor, last in rows
+    }
+
+    # The most recent item per user, which a GROUP BY cannot give alongside
+    # the aggregates without a window function SQLite will not take.
+    latest = (
+        db.query(
+            CreditLedgerEntry.user_id,
+            CreditLedgerEntry.purchase_item,
+            CreditLedgerEntry.purchase_currency,
+            CreditLedgerEntry.created_at,
+        )
+        .filter(
+            CreditLedgerEntry.user_id.in_(list(summary)),
+            is_a_sale(),
+        )
+        .order_by(CreditLedgerEntry.created_at.asc())
+        .all()
+    )
+    for uid, item, currency, _ in latest:
+        if uid in summary:
+            summary[uid]["last_item"] = item or summary[uid]["last_item"]
+            summary[uid]["currency"] = currency or summary[uid]["currency"]
+
+    for row in summary.values():
+        row["spend"] = (
+            _money_label(row["spend_minor"], row["currency"]) if row["currency"] else None
+        )
+    return summary

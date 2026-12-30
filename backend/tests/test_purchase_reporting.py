@@ -1,0 +1,318 @@
+"""Who paid, for what, and how much.
+
+The ledger counted credits and never money, and the pack's name arrived in
+the payment metadata only to be discarded — so "which package did they buy"
+could not be answered from our own records, only guessed by matching a
+credit count against the current price list.
+
+Guessing would have been wrong. The packs were repriced and a plan's grant
+changed within a week of launch, so revenue derived from today's settings
+misreports every earlier sale, in the flattering direction.
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from app.models.credit_ledger import CreditLedgerEntry
+from app.models.enums import SubscriptionTier, UserRole
+from app.models.user import User
+from app.services import growth
+from app.services.credits import Purchase, adjust_credits
+from tests.conftest import auth_headers, register_user
+
+
+def _admin_headers(client, email="buyer-admin@realmail.co"):
+    data = register_user(client, email=email)
+    from app.db.base import SessionLocal
+
+    session = SessionLocal()
+    user = session.query(User).filter(User.email == email).one()
+    user.role = UserRole.admin
+    session.commit()
+    session.close()
+    resp = client.post("/api/auth/login", json={"email": email, "password": "StrongPass1"})
+    assert resp.status_code == 200, resp.text
+    return auth_headers(resp.json()["access_token"])
+
+
+def _buyer(db, email, *, tier=SubscriptionTier.free) -> User:
+    user = User(
+        email=email, full_name="Buyer", password_hash="x", role=UserRole.job_seeker,
+        subscription_tier=tier, ai_credits=0, is_approved=True,
+    )
+    db.add(user)
+    db.commit()
+    return user
+
+
+def _sale(db, user, item, minor, credits=100, currency="NGN"):
+    adjust_credits(
+        db, user, action=f"paystack_credits:{uuid.uuid4()}", amount=credits,
+        purchase=Purchase(item=item, amount=minor, currency=currency),
+    )
+    db.commit()
+
+
+# ---------- what the report says ----------
+
+def test_each_package_is_reported_separately(client, db_session):
+    a = _buyer(db_session, "a@realmail.co")
+    b = _buyer(db_session, "b@realmail.co")
+    _sale(db_session, a, "pack:starter", 800_000)
+    _sale(db_session, b, "pack:starter", 800_000)
+    _sale(db_session, b, "pack:bulk", 9_000_000)
+
+    report = growth.purchase_report(db_session)
+    by_item = {r["item"]: r for r in report["items"]}
+
+    assert by_item["pack:starter"]["purchases"] == 2
+    assert by_item["pack:starter"]["buyers"] == 2
+    assert by_item["pack:bulk"]["purchases"] == 1
+    assert by_item["pack:bulk"]["revenue"] == "NGN 90,000.00"
+
+
+def test_revenue_is_what_was_charged_not_what_it_costs_today(client, db_session):
+    """The whole reason the amount is stored. A sale at the old price must
+    keep reporting at the old price after a repricing."""
+    user = _buyer(db_session, "early@realmail.co")
+    _sale(db_session, user, "pack:starter", 500_000)   # bought at NGN 5,000
+
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    settings.CREDIT_PACKS = "starter:100:8000"          # repriced since
+
+    report = growth.purchase_report(db_session)
+
+    assert report["items"][0]["revenue"] == "NGN 5,000.00"
+
+
+def test_a_sale_we_cannot_price_is_named_rather_than_dropped(client, db_session):
+    """Rows predating this have no item and no amount. A total that quietly
+    omits them is worse than one that says what it cannot account for."""
+    user = _buyer(db_session, "old@realmail.co")
+    db_session.add(
+        CreditLedgerEntry(user_id=user.id, action="paystack_credits:old-ref",
+                          amount=100, balance_after=100)
+    )
+    db_session.commit()
+
+    report = growth.purchase_report(db_session)
+
+    assert report["unpriced_purchases"] == 1
+    assert report["items"][-1]["item"] == "unrecorded"
+    assert report["items"][-1]["revenue"] is None
+
+
+def test_a_top_up_counts_as_a_sale_but_not_as_an_upgrade(client, db_session):
+    """Both are money. Only one is a conversion to a plan, and the ad
+    funnel's upgrade column must not count a top-up as one."""
+    user = _buyer(db_session, "topup@realmail.co")
+    _sale(db_session, user, "pack:taste", 200_000)
+
+    assert growth.purchase_report(db_session)["paying_users"] == 1
+    assert user.id not in growth._paid_user_ids(db_session)
+
+
+# ---------- the users list ----------
+
+def test_users_can_be_filtered_to_people_who_have_paid(client, db_session):
+    headers = _admin_headers(client)
+    payer = _buyer(db_session, "payer@realmail.co")
+    _buyer(db_session, "freeloader@realmail.co")
+    _sale(db_session, payer, "pack:starter", 800_000)
+
+    paid = client.get("/api/admin/users?paid=true", headers=headers).json()
+    unpaid = client.get("/api/admin/users?paid=false", headers=headers).json()
+
+    assert [u["email"] for u in paid] == ["payer@realmail.co"]
+    assert "freeloader@realmail.co" in [u["email"] for u in unpaid]
+    assert "payer@realmail.co" not in [u["email"] for u in unpaid]
+
+
+def test_a_lapsed_customer_is_still_a_customer(client, db_session):
+    """Their pass ran out so their tier is free again. Filing them with
+    people who never paid is how you lose a renewal."""
+    headers = _admin_headers(client, "admin-lapsed@realmail.co")
+    lapsed = _buyer(db_session, "lapsed@realmail.co", tier=SubscriptionTier.free)
+    _sale(db_session, lapsed, "pro_pass", 750_000)
+
+    on_free = client.get(f"/api/admin/users?plan=free", headers=headers).json()
+    have_paid = client.get("/api/admin/users?paid=true", headers=headers).json()
+
+    assert "lapsed@realmail.co" in [u["email"] for u in on_free]
+    assert "lapsed@realmail.co" in [u["email"] for u in have_paid]
+
+
+def test_each_row_says_what_they_bought_and_what_they_spent(client, db_session):
+    headers = _admin_headers(client, "admin-rows@realmail.co")
+    user = _buyer(db_session, "spender@realmail.co")
+    _sale(db_session, user, "pack:bulk", 9_000_000)
+    _sale(db_session, user, "pack:taste", 200_000)
+
+    row = [
+        u for u in client.get("/api/admin/users?paid=true", headers=headers).json()
+        if u["email"] == "spender@realmail.co"
+    ][0]
+
+    assert row["purchases"] == 2
+    assert row["spend_minor"] == 9_200_000
+    assert row["spend"] == "NGN 92,000.00"
+
+
+def test_the_list_can_be_filtered_by_plan(client, db_session):
+    headers = _admin_headers(client, "admin-plan@realmail.co")
+    _buyer(db_session, "elite@realmail.co", tier=SubscriptionTier.elite)
+    _buyer(db_session, "plain@realmail.co")
+
+    rows = client.get("/api/admin/users?plan=elite", headers=headers).json()
+
+    assert [u["email"] for u in rows] == ["elite@realmail.co"]
+
+
+def test_searching_for_a_wildcard_does_not_return_everybody(client, db_session):
+    """An unescaped LIKE term turns a search box into a full table scan
+    that looks like a match."""
+    headers = _admin_headers(client, "admin-search@realmail.co")
+    _buyer(db_session, "someone@realmail.co")
+
+    rows = client.get("/api/admin/users?q=%25", headers=headers).json()
+
+    assert rows == []
+
+
+def test_sorting_by_spend_puts_the_biggest_first(client, db_session):
+    headers = _admin_headers(client, "admin-sort@realmail.co")
+    small = _buyer(db_session, "small@realmail.co")
+    big = _buyer(db_session, "big@realmail.co")
+    _sale(db_session, small, "pack:taste", 200_000)
+    _sale(db_session, big, "pack:bulk", 9_000_000)
+
+    rows = client.get("/api/admin/users?paid=true&sort=spend", headers=headers).json()
+
+    assert [u["email"] for u in rows][:2] == ["big@realmail.co", "small@realmail.co"]
+
+
+def test_the_report_needs_an_admin(client):
+    assert client.get("/api/admin/purchases").status_code in (401, 403)
+
+
+# ---------- what the webhook actually writes down ----------
+#
+# The reports are only as honest as the record under them, and the record is
+# written exactly once: here, when Paystack says the money arrived.
+
+import hashlib
+import hmac
+import json
+
+from app.core.config import get_settings
+from app.db.base import SessionLocal
+
+_settings = get_settings()
+
+
+def _signed(client, event: dict):
+    raw = json.dumps(event).encode()
+    signature = hmac.new(_settings.PAYSTACK_SECRET_KEY.encode(), raw, hashlib.sha512).hexdigest()
+    return client.post(
+        "/api/billing/webhook",
+        content=raw,
+        headers={"x-paystack-signature": signature, "content-type": "application/json"},
+    )
+
+
+def _ledger_for(user_id):
+    session = SessionLocal()
+    try:
+        return (
+            session.query(CreditLedgerEntry)
+            .filter(CreditLedgerEntry.user_id == user_id,
+                    CreditLedgerEntry.purchase_item.isnot(None))
+            .all()
+        )
+    finally:
+        session.close()
+
+
+def test_a_top_up_records_the_pack_and_what_was_charged(client, db_session):
+    """The pack's code was arriving in the metadata and being discarded, so
+    a sale could be counted but never named."""
+    user = _buyer(db_session, "webhook-pack@realmail.co")
+
+    resp = _signed(client, {
+        "event": "charge.success",
+        "data": {
+            "reference": "ref-pack-1",
+            "amount": 800_000,
+            "currency": "NGN",
+            "metadata": {"user_id": str(user.id), "credits": 100, "pack": "starter"},
+        },
+    })
+
+    assert resp.status_code == 200
+    rows = _ledger_for(user.id)
+    assert len(rows) == 1
+    assert rows[0].purchase_item == "pack:starter"
+    assert rows[0].purchase_amount == 800_000
+    assert rows[0].purchase_currency == "NGN"
+
+
+def test_a_pass_records_the_tier_and_what_was_charged(client, db_session):
+    user = _buyer(db_session, "webhook-pass@realmail.co")
+
+    resp = _signed(client, {
+        "event": "charge.success",
+        "data": {
+            "reference": "ref-pass-1",
+            "amount": 750_000,
+            "currency": "NGN",
+            "metadata": {"user_id": str(user.id), "tier": "pro", "pass_days": 30},
+        },
+    })
+
+    assert resp.status_code == 200
+    rows = _ledger_for(user.id)
+    assert len(rows) == 1
+    assert rows[0].purchase_item == "pro_pass"
+    assert rows[0].purchase_amount == 750_000
+
+
+def test_a_replayed_payment_is_not_counted_twice(client, db_session):
+    """Paystack retries anything it did not get a 200 for. Counting a
+    retry as a second sale would overstate revenue as well as give credits
+    away."""
+    user = _buyer(db_session, "webhook-replay@realmail.co")
+    event = {
+        "event": "charge.success",
+        "data": {
+            "reference": "ref-same",
+            "amount": 800_000,
+            "currency": "NGN",
+            "metadata": {"user_id": str(user.id), "credits": 100, "pack": "starter"},
+        },
+    }
+
+    _signed(client, event)
+    _signed(client, event)
+
+    assert len(_ledger_for(user.id)) == 1
+
+
+def test_a_charge_with_no_amount_still_names_what_was_bought(client, db_session):
+    """A missing amount must not lose the sale. Reported as unpriced beats
+    not reported at all."""
+    user = _buyer(db_session, "webhook-noamount@realmail.co")
+
+    _signed(client, {
+        "event": "charge.success",
+        "data": {
+            "reference": "ref-no-amount",
+            "metadata": {"user_id": str(user.id), "credits": 100, "pack": "taste"},
+        },
+    })
+
+    rows = _ledger_for(user.id)
+    assert len(rows) == 1
+    assert rows[0].purchase_item == "pack:taste"
+    assert rows[0].purchase_amount is None

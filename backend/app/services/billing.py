@@ -102,12 +102,19 @@ def cancel_subscription(db: Session, user: User) -> None:
     # webhook fires then — downgrading now would take away time already paid for.
 
 
-def _set_tier(db: Session, user: User, tier: SubscriptionTier, credit_action: str) -> None:
+def _set_tier(
+    db: Session,
+    user: User,
+    tier: SubscriptionTier,
+    credit_action: str,
+    purchase: credits_service.Purchase | None = None,
+) -> None:
     user.subscription_tier = tier
     # A plan's allowance is for the plan's month, so it lapses with it.
     adjust_credits(
         db, user, action=credit_action, amount=tier_credits()[tier],
         valid_days=tier_passes.PASS_DAYS if tier != SubscriptionTier.free else None,
+        purchase=purchase,
     )
     db.commit()
 
@@ -162,7 +169,13 @@ def handle_subscription_create(db: Session, data: dict) -> None:
     if not user.paystack_customer_code:
         user.paystack_customer_code = (data.get("customer") or {}).get("customer_code")
 
-    _set_tier(db, user, tier, credit_action=f"paystack_subscription:{tier.value}")
+    amount, currency = _money(data)
+    _set_tier(
+        db, user, tier, credit_action=f"paystack_subscription:{tier.value}",
+        purchase=credits_service.Purchase(
+            item=f"{tier.value}_subscription", amount=amount, currency=currency
+        ),
+    )
 
 
 def handle_charge_success(db: Session, data: dict) -> None:
@@ -191,7 +204,13 @@ def handle_charge_success(db: Session, data: dict) -> None:
     if tier is None or user.subscription_tier != tier:
         return
 
-    _set_tier(db, user, tier, credit_action=f"paystack_renewal:{tier.value}")
+    amount, currency = _money(data)
+    _set_tier(
+        db, user, tier, credit_action=f"paystack_renewal:{tier.value}",
+        purchase=credits_service.Purchase(
+            item=f"{tier.value}_renewal", amount=amount, currency=currency
+        ),
+    )
 
 
 class PassNotAvailableError(Exception):
@@ -230,6 +249,21 @@ def buy_tier_pass(db: Session, user: User, tier: SubscriptionTier) -> str:
             "pass_days": tier_passes.PASS_DAYS,
         },
     )
+
+
+def _money(data: dict) -> tuple[int | None, str | None]:
+    """The amount actually charged, as Paystack reported it.
+
+    Taken from the charge rather than from settings, because settings are
+    today's prices and this is a record of a past sale. Minor units, kept as
+    the integer the processor sent.
+    """
+    try:
+        amount = int(data.get("amount"))
+    except (TypeError, ValueError):
+        amount = None
+    currency = str(data.get("currency") or "").strip().upper() or None
+    return amount, currency
 
 
 def _grant_tier_pass(db: Session, user: User, data: dict) -> bool:
@@ -282,7 +316,13 @@ def _grant_tier_pass(db: Session, user: User, data: dict) -> bool:
     days = max(1, min(days, 366))
 
     until = tier_passes.extend(user, tier, days=days)
-    adjust_credits(db, user, action=action, amount=tier_credits()[tier], valid_days=days)
+    amount, currency = _money(data)
+    adjust_credits(
+        db, user, action=action, amount=tier_credits()[tier], valid_days=days,
+        purchase=credits_service.Purchase(
+            item=f"{tier.value}_pass", amount=amount, currency=currency
+        ),
+    )
     db.commit()
     logger.info("Granted %s pass to user=%s until %s (%s)", tier.value, user.id, until, reference)
     return True
@@ -351,8 +391,17 @@ def _grant_credit_pack(db: Session, user: User, data: dict) -> None:
         logger.info("Credit pack %s already granted to user=%s; ignoring replay", reference, user.id)
         return
 
+    # The pack's code rides in the payment metadata and was being thrown
+    # away, so a sale could be counted but never named. Falling back to the
+    # credit count keeps a purchase attributable when an older checkout,
+    # opened before this, pays in.
+    pack_code = str(metadata.get("pack") or "").strip()[:40] or f"{credits}_credits"
+    amount, currency = _money(data)
     adjust_credits(
-        db, user, action=action, amount=credits, valid_days=credits_service.validity_for(credits)
+        db, user, action=action, amount=credits, valid_days=credits_service.validity_for(credits),
+        purchase=credits_service.Purchase(
+            item=f"pack:{pack_code}", amount=amount, currency=currency
+        ),
     )
     db.commit()
     logger.info("Granted %d credits to user=%s for %s", credits, user.id, reference)

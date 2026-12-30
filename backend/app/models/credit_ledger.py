@@ -26,6 +26,23 @@ class CreditLedgerEntry(Base):
     amount: Mapped[int] = mapped_column(Integer, nullable=False)  # positive = grant, negative = spend
     balance_after: Mapped[int] = mapped_column(Integer, nullable=False)
 
+    # What was bought, and what was actually paid for it.
+    #
+    # Only purchase rows carry these; a spend or a signup bonus leaves them
+    # empty. They are stored rather than derived because prices move: the
+    # packs were repriced and a plan's credit grant changed within a week of
+    # launch, so revenue worked out from today's settings would misreport
+    # every purchase made before the change, silently and in the direction
+    # that flatters. The checkout already takes this view — it carries the
+    # credit count in the payment metadata so a repricing mid-checkout
+    # cannot short the buyer — and the record of the sale deserves the same.
+    #
+    # The amount is in minor units (kobo, cents) exactly as Paystack reports
+    # it: storing the integer the processor sent beats a float we rounded.
+    purchase_item: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    purchase_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    purchase_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )

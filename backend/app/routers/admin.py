@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from sqlalchemy import desc, func
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -11,6 +11,7 @@ from app.models.alert_mailbox import AlertMailbox
 from app.models.alert_sender import AlertSender
 from app.models.application import Application
 from app.models.email_sync_run import EmailSyncRun
+from app.models.credit_ledger import CreditLedgerEntry
 from app.models.enums import ConciergeStatus, JobStatus, OutreachStatus, SubscriptionTier, UserRole
 from app.models.ingestion_run import IngestionRun
 from app.models.job import Job
@@ -32,7 +33,7 @@ from app.schemas.mailbox import (
     MailboxUpdate,
     MailboxUpsert,
 )
-from app.schemas.user import UserOut
+from app.schemas.user import UserAdminOut, UserOut
 from app.services import alert_mailboxes, concierge, ghost_detection, growth, integration_checks, job_import
 from app.services.imap_client import ImapError
 from app.services.aggregation import ingest_all
@@ -42,13 +43,93 @@ settings = get_settings()
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
 
-@router.get("/users", response_model=list[UserOut])
+@router.get("/users", response_model=list[UserAdminOut])
 def list_users(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
+    plan: SubscriptionTier | None = None,
+    paid: bool | None = None,
+    role: UserRole | None = None,
+    q: str | None = Query(default=None, max_length=120),
+    sort: str = Query(default="newest", pattern="^(newest|oldest|spend|credits|name)$"),
     db: Session = Depends(get_db),
-) -> list[User]:
-    return db.query(User).order_by(desc(User.created_at)).offset(skip).limit(limit).all()
+) -> list[UserAdminOut]:
+    """The user list, sliceable by what they are worth and what they bought.
+
+    `plan` is the tier they are on now. `paid` is whether they have ever
+    bought anything, which is a different question: someone whose 30-day
+    pass has lapsed is back on free and still a customer, and a list that
+    could only filter by tier would file them with people who have never
+    paid a penny.
+
+    Buying history is fetched for the page in one query rather than per row,
+    because fifty rows would otherwise be fifty round trips to say the same
+    thing.
+    """
+    query = db.query(User)
+
+    if plan is not None:
+        query = query.filter(User.subscription_tier == plan)
+    if role is not None:
+        query = query.filter(User.role == role)
+    if q:
+        # Escaped: an admin searching for a literal % should not match every
+        # row in the table.
+        safe = q.strip()
+        for ch in ("\\", "%", "_"):
+            safe = safe.replace(ch, f"\\{ch}")
+        term = f"%{safe}%"
+        query = query.filter(
+            or_(User.email.ilike(term, escape="\\"), User.full_name.ilike(term, escape="\\"))
+        )
+    if paid is not None:
+        buyers = select(CreditLedgerEntry.user_id).where(growth.is_a_sale())
+        query = query.filter(User.id.in_(buyers) if paid else ~User.id.in_(buyers))
+
+    order = {
+        "newest": desc(User.created_at),
+        "oldest": User.created_at.asc(),
+        "credits": desc(User.ai_credits),
+        "name": User.full_name.asc(),
+    }
+    # Spend lives in the ledger, not on the user, so it is sorted after the
+    # page is assembled. That means it orders within the page rather than
+    # across the whole table — stated here because a sort that silently
+    # means something narrower than it says is a trap.
+    users = (
+        query.order_by(order.get(sort, desc(User.created_at)))
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+
+    history = growth.purchases_for(db, [u.id for u in users])
+    rows = [
+        UserAdminOut(
+            **UserOut.model_validate(u).model_dump(),
+            purchases=history.get(u.id, {}).get("purchases", 0),
+            spend=history.get(u.id, {}).get("spend"),
+            spend_minor=history.get(u.id, {}).get("spend_minor", 0),
+            last_item=history.get(u.id, {}).get("last_item"),
+            last_purchase_at=history.get(u.id, {}).get("last_purchase_at"),
+        )
+        for u in users
+    ]
+    if sort == "spend":
+        rows.sort(key=lambda r: (-r.spend_minor, -r.purchases))
+    return rows
+
+
+@router.get("/purchases")
+def purchases(db: Session = Depends(get_db)) -> dict:
+    """What has been sold, by item.
+
+    Read from what was recorded at the time of sale rather than worked out
+    from the current price list: the packs were repriced and a plan's credit
+    grant changed within a week of launch, so today's settings would
+    misreport every earlier sale.
+    """
+    return growth.purchase_report(db)
 
 
 @router.put("/users/{user_id}/approve", response_model=UserOut)
@@ -494,6 +575,8 @@ def test_integration(name: str) -> dict:
 @router.get("/concierge", response_model=list[ConciergeQueueItem])
 def concierge_queue(
     status: ConciergeStatus | None = ConciergeStatus.queued,
+    plan: SubscriptionTier | None = None,
+    paid: bool | None = None,
     db: Session = Depends(get_db),
 ) -> list[ConciergeQueueItem]:
     """The work queue, oldest first. Pass status=null for everything.
@@ -510,6 +593,14 @@ def concierge_queue(
     )
     if status is not None:
         rows = rows.filter(Application.concierge_status == status)
+    # Who is waiting matters as much as what they asked for: an Elite
+    # account's queued application and a lapsed one's are not the same
+    # piece of work, and the queue could not tell them apart.
+    if plan is not None:
+        rows = rows.filter(User.subscription_tier == plan)
+    if paid is not None:
+        buyers = select(CreditLedgerEntry.user_id).where(growth.is_a_sale())
+        rows = rows.filter(User.id.in_(buyers) if paid else ~User.id.in_(buyers))
 
     return [
         ConciergeQueueItem(

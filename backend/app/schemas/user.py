@@ -120,3 +120,24 @@ class RefreshRequest(BaseModel):
 class AccessTokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class UserAdminOut(UserOut):
+    """A user plus what they have bought.
+
+    Only the admin list serves this. Buying history is not on UserOut
+    because every signed-in user reads that for themselves, and their own
+    spend is not something the account page should be carrying around.
+    """
+
+    # How many purchases, ever — tier passes, subscriptions and top-ups.
+    purchases: int = 0
+    # Formatted for reading; the minor units are beside it for sorting,
+    # because a UI that sorts "NGN 1,000.00" as text puts it before
+    # "NGN 900.00".
+    spend: str | None = None
+    spend_minor: int = 0
+    # What they last bought. Empty for a purchase made before this was
+    # recorded, rather than guessed at from the credit count.
+    last_item: str | None = None
+    last_purchase_at: datetime | None = None

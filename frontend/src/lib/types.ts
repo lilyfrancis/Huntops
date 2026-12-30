@@ -660,3 +660,33 @@ export interface JobImportResult {
   rejected: number;
   rejected_rows: { row: number; reason: string }[];
 }
+
+
+/** A user as the admin list serves them: the account plus what they bought. */
+export interface AdminUser extends User {
+  purchases: number;
+  /** Formatted for reading. Null when nothing they bought was priced. */
+  spend: string | null;
+  /** Minor units, for sorting — "NGN 1,000.00" sorts before "NGN 900.00". */
+  spend_minor: number;
+  last_item: string | null;
+  last_purchase_at: string | null;
+}
+
+export interface PurchaseLine {
+  item: string;
+  currency: string | null;
+  purchases: number;
+  buyers: number;
+  revenue_minor: number;
+  revenue: string | null;
+  credits_granted: number;
+}
+
+export interface PurchaseReport {
+  items: PurchaseLine[];
+  paying_users: number;
+  totals: { currency: string; revenue_minor: number; revenue: string }[];
+  /** Sales made before the item and amount were recorded. */
+  unpriced_purchases: number;
+}

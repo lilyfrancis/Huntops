@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import and_
@@ -45,8 +46,32 @@ def can_afford(user: User, cost: int) -> bool:
     return user.unlimited_credits or user.ai_credits >= cost
 
 
+@dataclass(frozen=True)
+class Purchase:
+    """What a paid grant was for, as the processor reported it."""
+
+    item: str
+    amount: int | None = None
+    currency: str | None = None
+
+
+def _purchase_fields(purchase: "Purchase | None") -> dict:
+    if purchase is None:
+        return {}
+    return {
+        "purchase_item": purchase.item,
+        "purchase_amount": purchase.amount,
+        "purchase_currency": (purchase.currency or "").upper()[:3] or None,
+    }
+
+
 def adjust_credits(
-    db: Session, user: User, action: str, amount: int, valid_days: int | None = None
+    db: Session,
+    user: User,
+    action: str,
+    amount: int,
+    valid_days: int | None = None,
+    purchase: "Purchase | None" = None,
 ) -> User:
     """Grant (amount > 0) or spend (amount < 0) credits, writing an audit row.
 
@@ -61,12 +86,22 @@ def adjust_credits(
     site. It is ignored on a spend. Omitted, or zero, the grant does not
     move the balance's expiry — which is what a caller with nothing to say
     about validity should do, rather than silently shortening one.
+
+    `purchase` says what was bought and what was paid, for the grants that
+    are sales. It rides on the same row as the credits rather than in a
+    second table, for the reason the webhook handlers already give for the
+    replay check: one immutable record that cannot disagree with itself.
     """
     # An exempt account still gets a ledger row, at zero. The balance is not
     # the point of the ledger; knowing what the account did is, and a silent
     # return here would make those accounts invisible in any usage review.
     if user.unlimited_credits and amount < 0:
-        db.add(CreditLedgerEntry(user_id=user.id, action=action, amount=0, balance_after=user.ai_credits))
+        db.add(
+            CreditLedgerEntry(
+                user_id=user.id, action=action, amount=0, balance_after=user.ai_credits,
+                **_purchase_fields(purchase),
+            )
+        )
         return user
 
     new_balance = user.ai_credits + amount
@@ -74,7 +109,12 @@ def adjust_credits(
         raise ValueError("Insufficient credits")
 
     user.ai_credits = new_balance
-    db.add(CreditLedgerEntry(user_id=user.id, action=action, amount=amount, balance_after=new_balance))
+    db.add(
+        CreditLedgerEntry(
+            user_id=user.id, action=action, amount=amount, balance_after=new_balance,
+            **_purchase_fields(purchase),
+        )
+    )
 
     if amount > 0 and valid_days:
         extend_validity(user, valid_days)

@@ -1,9 +1,11 @@
 import { api } from "../api-client";
 import type {
+  AdminUser,
   Application,
   ApplicationStatus,
   ConciergeQueueItem,
   ConciergeStatus,
+  PurchaseReport,
   AdminAnalytics,
   AlertMailbox,
   AlertSender,
@@ -41,6 +43,16 @@ export interface MailboxUpdatePayload {
   is_active?: boolean;
 }
 
+export interface AdminUserQuery {
+  skip?: number;
+  limit?: number;
+  plan?: string;
+  role?: string;
+  paid?: boolean;
+  q?: string;
+  sort?: "newest" | "oldest" | "spend" | "credits" | "name";
+}
+
 export const adminApi = {
   conciergeQueue: (status: ConciergeStatus | "all" = "queued") =>
     api.get<ConciergeQueueItem[]>(
@@ -53,7 +65,22 @@ export const adminApi = {
   setConciergeEmployerStatus: (id: string, payload: { status: ApplicationStatus; note?: string }) =>
     api.patch<Application>(`/api/admin/concierge/${id}/status`, payload),
 
-  users: (skip = 0, limit = 50) => api.get<User[]>(`/api/admin/users?skip=${skip}&limit=${limit}`),
+  users: (params: AdminUserQuery = {}) => {
+    const q = new URLSearchParams({
+      skip: String(params.skip ?? 0),
+      limit: String(params.limit ?? 50),
+      sort: params.sort ?? "newest",
+    });
+    /* Only sent when set: `paid` is a tri-state — paid, never paid, and
+       "do not filter" — and false is a real choice, so a plain truthiness
+       check would drop it. */
+    if (params.plan) q.set("plan", params.plan);
+    if (params.role) q.set("role", params.role);
+    if (params.q) q.set("q", params.q);
+    if (params.paid !== undefined) q.set("paid", String(params.paid));
+    return api.get<AdminUser[]>(`/api/admin/users?${q.toString()}`);
+  },
+  purchases: () => api.get<PurchaseReport>("/api/admin/purchases"),
   approveUser: (userId: string) => api.put<User>(`/api/admin/users/${userId}/approve`),
   suspendUser: (userId: string) => api.put<User>(`/api/admin/users/${userId}/suspend`),
   /* Mark an account as ours, so the signup counts skip it. The email
