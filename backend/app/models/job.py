@@ -40,6 +40,18 @@ class Job(Base):
 
     # "internal" for employer-posted jobs; Phase 2 adds "remotive", "remoteok", etc.
     source: Mapped[str] = mapped_column(String(50), nullable=False, default="internal")
+    # The name the landing page knows this job by, when it is one of the
+    # jobs that page advertises.
+    #
+    # Set by hand, never derived from the title: the page is written before
+    # the listing is imported, and a slug generated from a title would
+    # change when somebody fixed a typo in it, silently detaching every ad
+    # pointing at it. Null for the overwhelming majority of jobs, which the
+    # landing page has never heard of.
+    slug: Mapped[str | None] = mapped_column(
+        String(80), nullable=True, unique=True, index=True
+    )
+
     # Where somebody actually applies, when it differs from source_url.
     #
     # The feeds give their own page about the job. Until this existed, the

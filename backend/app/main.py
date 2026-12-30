@@ -10,6 +10,7 @@ from slowapi.errors import RateLimitExceeded
 from app.core.config import get_settings, validate_settings_on_startup
 from app.core.limiter import limiter
 from app.routers import (
+    landing,
     admin,
     showcase,
     applications,
@@ -116,6 +117,7 @@ app.include_router(digest.router)
 app.include_router(autopilot.router)
 app.include_router(whatsapp.router)
 app.include_router(showcase.router)
+app.include_router(landing.router)
 app.include_router(admin.router)
 
 
