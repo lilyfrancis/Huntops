@@ -1,0 +1,152 @@
+"""Finding the link somebody actually applies through.
+
+Every feed hands over its own page about a job rather than the employer's
+application. The product has been sending people — and whoever files on
+their behalf — to a page from which they still had to find the real
+application by hand.
+"""
+
+import uuid
+
+import pytest
+
+from app.models.enums import ExperienceLevel, JobStatus, JobType
+from app.models.job import Job
+from app.services.apply_links import from_feed, from_page
+
+AGGREGATOR = "https://www.arbeitnow.com/jobs/companies/acme/engineer"
+
+
+def _page(*anchors: str) -> str:
+    return "<html><body>" + "".join(anchors) + "</body></html>"
+
+
+# ---------- what a feed already gives us ----------
+
+def test_a_feed_that_publishes_the_apply_link_is_believed():
+    """Free and exact, where reading the page costs a request and a guess.
+    RemoteOK publishes this and it was being dropped on the floor."""
+    assert from_feed({"apply_url": "https://jobs.lever.co/acme/1"}) == "https://jobs.lever.co/acme/1"
+
+
+def test_a_feed_without_one_says_so():
+    assert from_feed({"url": "https://jobicy.com/jobs/2"}) is None
+
+
+def test_a_feed_field_that_is_not_a_link_is_ignored():
+    """Some feeds put 'Apply on our website' in that field."""
+    assert from_feed({"apply_url": "Apply on our website"}) is None
+    assert from_feed({"apply_url": None}) is None
+
+
+# ---------- reading the aggregator's page ----------
+
+def test_an_applicant_tracking_host_wins():
+    """As close to certain as this gets."""
+    found = from_page(
+        _page('<a href="/jobs/next">More jobs</a>',
+              '<a href="https://boards.greenhouse.io/acme/jobs/9">Apply now</a>'),
+        AGGREGATOR,
+    )
+
+    assert found == "https://boards.greenhouse.io/acme/jobs/9"
+
+
+def test_the_aggregator_own_links_are_never_the_application():
+    """Its navigation, its other listings, its footer."""
+    found = from_page(
+        _page('<a href="https://www.arbeitnow.com/jobs/other">Apply to this one</a>'),
+        AGGREGATOR,
+    )
+
+    assert found is None
+
+
+def test_social_and_tracking_links_are_never_the_application():
+    found = from_page(
+        _page('<a href="https://facebook.com/sharer?u=x">Share this job</a>',
+              '<a href="https://twitter.com/intent/tweet">Tweet</a>'),
+        AGGREGATOR,
+    )
+
+    assert found is None
+
+
+def test_a_careers_page_counts_when_the_anchor_says_apply():
+    found = from_page(
+        _page('<a href="https://acme.test/careers/engineer">Apply for this position</a>'),
+        AGGREGATOR,
+    )
+
+    assert found == "https://acme.test/careers/engineer"
+
+
+def test_an_unsure_page_returns_nothing_rather_than_a_guess():
+    """A wrong apply link is worse than no apply link: it sends a real
+    application into the void and the person believes it arrived."""
+    found = from_page(
+        _page('<a href="https://acme.test/">Acme home</a>',
+              '<a href="https://acme.test/about">About us</a>'),
+        AGGREGATOR,
+    )
+
+    assert found is None
+
+
+def test_the_strongest_candidate_wins_not_the_first():
+    """Scored rather than matched, so a stray link containing the word
+    'jobs' does not beat the real application."""
+    found = from_page(
+        _page('<a href="https://acme.test/jobs">See our jobs</a>',
+              '<a href="https://jobs.lever.co/acme/7">Apply</a>'),
+        AGGREGATOR,
+    )
+
+    assert found == "https://jobs.lever.co/acme/7"
+
+
+def test_a_relative_link_is_resolved_against_the_page():
+    found = from_page(
+        _page('<a href="//boards.greenhouse.io/acme/jobs/3">Apply now</a>'),
+        AGGREGATOR,
+    )
+
+    assert found == "https://boards.greenhouse.io/acme/jobs/3"
+
+
+def test_broken_markup_does_not_raise():
+    """These are other people's pages; some of them are a mess."""
+    assert from_page("<<<not html", AGGREGATOR) is None
+    assert from_page("", AGGREGATOR) is None
+
+
+# ---------- what the rest of the product does with it ----------
+
+def test_the_queue_hands_over_the_application_when_we_have_it(db_session):
+    """Without it, whoever files this starts on a page about the job and
+    has to find the real form themselves — every time."""
+    from app.schemas.application import ConciergeQueueItem
+
+    assert "apply_url" in ConciergeQueueItem.model_fields
+
+
+def test_a_locked_job_does_not_leak_the_application(db_session):
+    """A real apply link left visible would be a way to reach the employer
+    without ever unlocking anything."""
+    from app.services import visibility
+
+    job = Job(
+        title="Engineer", company_name="Acme", location="Remote", description="d",
+        source="arbeitnow", source_url=AGGREGATOR,
+        apply_url="https://boards.greenhouse.io/acme/jobs/9",
+        status=JobStatus.active, job_type=JobType.full_time,
+        experience_level=ExperienceLevel.senior,
+    )
+
+    assert visibility.redact(job)["apply_url"] is None
+
+
+def test_an_unlocked_job_serves_it(db_session):
+    from app.schemas.job import JobOut
+
+    assert "apply_url" in JobOut.model_fields

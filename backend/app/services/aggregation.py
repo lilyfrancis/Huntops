@@ -24,7 +24,7 @@ from app.core.config import get_settings
 from app.models.enums import ExperienceLevel, JobLane, JobStatus, JobType
 from app.models.ingestion_run import IngestionRun
 from app.models.job import Job
-from app.services import geo
+from app.services import apply_links, geo
 from app.services.ghost_detection import apply_score
 from app.services.salary_parsing import parse_salary
 
@@ -368,8 +368,21 @@ def normalize_common(
     }
 
 
+def _with_apply_link(normalized: dict | None, raw: dict) -> dict | None:
+    """Carry the feed's own apply link through, when it gives one.
+
+    Free and exact, where reading the aggregator's page costs a request and
+    a guess. RemoteOK publishes this and it was being dropped on the floor.
+    """
+    if normalized is not None:
+        link = apply_links.from_feed(raw)
+        if link:
+            normalized["apply_url"] = link
+    return normalized
+
+
 def normalize_remotive(raw: dict) -> dict | None:
-    return normalize_common(
+    return _with_apply_link(normalize_common(
         title=raw.get("title", ""),
         company=raw.get("company_name"),
         url=raw.get("url", ""),
@@ -379,13 +392,13 @@ def normalize_remotive(raw: dict) -> dict | None:
         salary_range=raw.get("salary") or None,
         source="remotive",
         remote=True,  # a remote-only board; its location field states eligibility
-    )
+    ), raw)
 
 
 def normalize_remoteok(raw: dict) -> dict | None:
     salary_min, salary_max = raw.get("salary_min"), raw.get("salary_max")
     salary_range = f"${salary_min:,}–${salary_max:,}" if salary_min and salary_max else None
-    return normalize_common(
+    return _with_apply_link(normalize_common(
         title=raw.get("position", ""),
         company=raw.get("company"),
         url=raw.get("url", ""),
@@ -395,13 +408,13 @@ def normalize_remoteok(raw: dict) -> dict | None:
         salary_range=salary_range,
         source="remoteok",
         remote=True,  # a remote-only board; its location field states eligibility
-    )
+    ), raw)
 
 
 def normalize_arbeitnow(raw: dict) -> dict | None:
     job_types = raw.get("job_types", []) or []
     location = "Remote" if raw.get("remote") else (raw.get("location") or "Not specified")
-    return normalize_common(
+    return _with_apply_link(normalize_common(
         title=raw.get("title", ""),
         company=raw.get("company_name"),
         url=raw.get("url", ""),
@@ -411,14 +424,14 @@ def normalize_arbeitnow(raw: dict) -> dict | None:
         salary_range=None,
         source="arbeitnow",
         remote=bool(raw.get("remote")),
-    )
+    ), raw)
 
 
 def normalize_jobicy(raw: dict) -> dict | None:
     industries = raw.get("jobIndustry", []) or []
     salary_min, salary_max = raw.get("annualSalaryMin"), raw.get("annualSalaryMax")
     salary_range = f"${salary_min:,}–${salary_max:,}" if salary_min and salary_max else None
-    return normalize_common(
+    return _with_apply_link(normalize_common(
         title=raw.get("jobTitle", ""),
         company=raw.get("companyName"),
         url=raw.get("url", ""),
@@ -428,11 +441,11 @@ def normalize_jobicy(raw: dict) -> dict | None:
         salary_range=salary_range,
         source="jobicy",
         remote=True,  # a remote-only board; its location field states eligibility
-    )
+    ), raw)
 
 
 def normalize_weworkremotely(raw: dict) -> dict | None:
-    return normalize_common(
+    return _with_apply_link(normalize_common(
         title=raw.get("title", ""),
         company=raw.get("company"),
         url=raw.get("url", ""),
@@ -442,7 +455,7 @@ def normalize_weworkremotely(raw: dict) -> dict | None:
         salary_range=None,
         source="weworkremotely",
         remote=True,  # a remote-only board; its location field states eligibility
-    )
+    ), raw)
 
 
 def normalize_adzuna(raw: dict) -> dict | None:

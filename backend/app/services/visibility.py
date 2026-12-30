@@ -75,4 +75,8 @@ def redact(job: Job) -> dict:
         "description": "Unlock this job to read the full description.",
         "source": "hidden",
         "source_url": None,
+        # Withheld with source_url. A real apply link left visible would be
+        # a way to reach the employer without ever unlocking anything, which
+        # is more valuable to a free rider than the listing page was.
+        "apply_url": None,
     }

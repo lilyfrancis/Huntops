@@ -75,6 +75,8 @@ export interface Job {
   application_count: number;
   source: string;
   source_url: string | null;
+  /** Where to apply, when we have found it. */
+  apply_url?: string | null;
   lane: JobLane | null;
   is_remote: boolean;
   restricted_to: string | null;
@@ -494,6 +496,8 @@ export interface ConciergeQueueItem {
   claimed_by: string | null;
   claimed_by_me: boolean;
   /** The CV, which the queue did not hand over at all. */
+  /** The employer's application, when it has been found. */
+  apply_url: string | null;
   cv_file_name: string | null;
   has_cv_file: boolean;
   cv_text: string | null;

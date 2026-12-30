@@ -727,6 +727,7 @@ def concierge_queue(
             job_location=job.location,
             source=job.source,
             source_url=job.source_url,
+            apply_url=job.apply_url,
             cover_letter=application.cover_letter,
             cv_file_name=(cvs.get(user.id) or (None, None, None))[0],
             has_cv_file=bool((cvs.get(user.id) or (None, None, None))[1]),

@@ -47,6 +47,9 @@ class JobOut(BaseModel):
     application_count: int
     source: str
     source_url: str | None
+    # Where to apply, when we have found it. Null falls back to source_url:
+    # a listing pointing somewhere beats one pointing nowhere.
+    apply_url: str | None = None
     lane: JobLane | None
     is_remote: bool
     restricted_to: str | None

@@ -40,6 +40,18 @@ class Job(Base):
 
     # "internal" for employer-posted jobs; Phase 2 adds "remotive", "remoteok", etc.
     source: Mapped[str] = mapped_column(String(50), nullable=False, default="internal")
+    # Where somebody actually applies, when it differs from source_url.
+    #
+    # The feeds give their own page about the job. Until this existed, the
+    # product sent people — and whoever files on their behalf — to a page
+    # from which they still had to find the real application themselves.
+    # Null means not looked for yet or not found; source_url remains the
+    # fallback, because a listing pointing somewhere is better than one
+    # pointing nowhere.
+    apply_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    apply_url_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
 
     lane: Mapped[JobLane | None] = mapped_column(Enum(JobLane, name="job_lane"), nullable=True, index=True)

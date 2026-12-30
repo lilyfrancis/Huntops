@@ -124,7 +124,10 @@ export function JobDetailDialog({ job, open, onOpenChange }: { job: Job | null; 
             the ones who have to go and use it. */}
         {job.source_url && user?.role !== "job_seeker" && (
           <a
-            href={job.source_url}
+            // apply_url is the employer's own application; source_url is
+            // the aggregator's page about the job. A listing pointing
+            // somewhere beats one pointing nowhere.
+            href={job.apply_url ?? job.source_url}
             target="_blank"
             rel="noreferrer"
             className="mt-3 inline-flex items-center gap-1.5 text-sm text-cyan hover:underline"

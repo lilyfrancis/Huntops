@@ -137,7 +137,11 @@ function QueueRow({ row }: { row: ConciergeQueueItem }) {
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {row.source_url && (
           <Button size="sm" variant="outline" asChild>
-            <a href={row.source_url} target="_blank" rel="noreferrer noopener">
+            <a
+              href={row.apply_url ?? row.source_url}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
               Open listing <ExternalLink className="h-3.5 w-3.5" />
             </a>
           </Button>

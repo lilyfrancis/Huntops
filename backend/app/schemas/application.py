@@ -115,6 +115,10 @@ class ConciergeQueueItem(BaseModel):
     job_location: str
     source: str
     source_url: str | None
+    # The employer's application, when it has been found. Without it,
+    # whoever files this starts on a page about the job and has to find the
+    # real form themselves — every time.
+    apply_url: str | None = None
 
     cover_letter: str | None
     tailored_bullets: list[str]
