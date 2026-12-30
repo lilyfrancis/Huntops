@@ -130,3 +130,43 @@ def test_the_survey_counts_what_is_there(client, db_session, capsys):
     assert "email" in out and "ats_form" in out and "job_board" in out
     # Two of the three are automatable; the board is not.
     assert "2 of 3 (67%)" in out
+
+
+# ---------- the classification has to be checkable ----------
+
+def test_a_country_domain_of_a_known_aggregator_is_one(client):
+    """arbeitnow.fr is arbeitnow. Matching whole hostnames filed it as an
+    unknown employer site, and fifteen thousand rows in the wrong bucket is
+    a strategy decided on a typo."""
+    route = _route("https://www.arbeitnow.fr/jobs/companies/akur8/product-engineer-paris-4")
+
+    assert route.channel == "aggregator"
+
+
+def test_an_unrelated_company_is_still_an_employer_site(client):
+    """The brand match must not swallow everything with a dot in it."""
+    assert _route("https://some-real-company.test/careers/1").channel == "employer_site"
+
+
+def test_the_survey_can_list_its_hosts(client, db_session, capsys):
+    """A survey nobody can check is a survey nobody should act on."""
+    import sys
+
+    from app.scripts import filing_survey
+
+    db_session.add(Job(
+        title="Role", company_name="Co", location="Remote", description="d",
+        source="import", source_url="https://www.arbeitnow.fr/jobs/x",
+        status=JobStatus.active, job_type=JobType.full_time,
+        experience_level=ExperienceLevel.senior,
+    ))
+    db_session.commit()
+
+    argv = sys.argv
+    sys.argv = ["filing_survey", "--domains"]
+    try:
+        filing_survey.main()
+    finally:
+        sys.argv = argv
+
+    assert "arbeitnow.fr" in capsys.readouterr().out

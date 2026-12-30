@@ -28,6 +28,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--market", default=None, help="Only listings for one market.")
     parser.add_argument("--limit", type=int, default=0, help="Sample N rows instead of all.")
+    parser.add_argument(
+        "--domains", action="store_true",
+        help="List the commonest hosts instead, to check the classification.",
+    )
     args = parser.parse_args()
 
     db = SessionLocal()
@@ -37,6 +41,25 @@ def main() -> int:
             query = query.filter(Job.market == args.market)
         if args.limit:
             query = query.limit(args.limit)
+
+        if args.domains:
+            # The classification is only as good as the host list behind it,
+            # and a survey nobody can check is a survey nobody should act
+            # on. One arbeitnow.fr against an arbeitnow.com in the list is
+            # the difference between an aggregator and an unknown employer.
+            from urllib.parse import urlparse
+
+            hosts: Counter[str] = Counter()
+            for job in query.yield_per(500):
+                try:
+                    hosts[(urlparse(job.source_url or "").hostname or "none").lower()] += 1
+                except ValueError:
+                    hosts["unparseable"] += 1
+            print(f"\n{sum(hosts.values()):,} listing(s) across {len(hosts):,} host(s)\n")
+            for host, n in hosts.most_common(30):
+                print(f"{n:>8,}  {host}")
+            print()
+            return 0
 
         counts: Counter[str] = Counter()
         why: dict[str, str] = {}

@@ -53,7 +53,17 @@ BOARD_HOSTS = (
 # Aggregators: the real application lives one hop further on.
 AGGREGATOR_HOSTS = (
     "himalayas.app", "remotive.com", "remoteok.com", "jobicy.com",
-    "weworkremotely.com", "arbeitnow.com", "adzuna.com",
+    "weworkremotely.com", "arbeitnow.com", "adzuna.com", "workingnomads.com",
+    "jobspresso.co", "nodesk.co", "justremote.co", "remote.co", "flexjobs.com",
+    "wellfound.com", "angel.co", "ycombinator.com", "jobgether.com",
+)
+
+# The same aggregators under other country domains. arbeitnow.fr is
+# arbeitnow; matching whole hostnames filed it as an unknown employer, and
+# fifteen thousand rows in the wrong bucket is a strategy decided on a typo.
+AGGREGATOR_BRANDS = (
+    "arbeitnow", "adzuna", "remotive", "jobicy", "remoteok", "himalayas",
+    "weworkremotely", "jobgether", "workingnomads",
 )
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
@@ -102,6 +112,19 @@ def _matches(host: str, suffixes: tuple[str, ...]) -> bool:
     return any(host == s or host.endswith("." + s) for s in suffixes)
 
 
+def _brand(host: str, brands: tuple[str, ...]) -> bool:
+    """Whether the host is a known site under any country domain.
+
+    Compared against the registrable name rather than the whole host, so
+    arbeitnow.fr and arbeitnow.com land in the same place. Deliberately a
+    separate list from the exact matches: this one can produce a false
+    positive on an unrelated company that happens to share a name, and
+    keeping it separate makes that visible rather than buried.
+    """
+    parts = host.split(".")
+    return any(part in brands for part in parts)
+
+
 def route_for(*, source_url: str | None, description: str | None) -> Route:
     """How an application to this listing would be made.
 
@@ -133,7 +156,7 @@ def route_for(*, source_url: str | None, description: str | None) -> Route:
             "A board whose terms forbid automated access. A ban would take down "
             "the address every application is filed under, for every customer.",
         )
-    if _matches(host, AGGREGATOR_HOSTS):
+    if _matches(host, AGGREGATOR_HOSTS) or _brand(host, AGGREGATOR_BRANDS):
         return Route(
             "aggregator", False,
             "An aggregator — the real application is one hop further on, and "
