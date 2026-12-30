@@ -334,3 +334,58 @@ def test_an_ordinary_job_page_is_unchanged(client, db_session):
     assert resp.status_code == 200
     assert resp.json()["locked"] is True
     assert resp.json()["company_name"] is None
+
+
+# ---------- importing a job with the name its advert uses ----------
+
+def test_a_csv_can_carry_the_advertised_name(client, db_session):
+    """An advert and its listing arriving in one file is one chance to get
+    them matched, not two."""
+    from app.services import job_import
+
+    rows = job_import.parse_csv(
+        b"title,company,url,slug\n"
+        b"Content Creator,HardLaunch,https://himalayas.app/c/1,content-creator\n"
+    )
+    result = job_import.import_rows(db_session, rows)
+
+    assert result["created"] == 1
+    assert db_session.query(Job).filter(Job.slug == "content-creator").one().title == "Content Creator"
+
+
+def test_an_import_cannot_steal_a_name_already_in_use(client, db_session):
+    from app.services import job_import
+
+    _job(db_session, "content-creator", "The one already here")
+    rows = job_import.parse_csv(
+        b"title,company,url,slug\n"
+        b"Content Creator,HardLaunch,https://himalayas.app/c/2,content-creator\n"
+    )
+    result = job_import.import_rows(db_session, rows)
+
+    assert result["created"] == 0
+    assert "already points at another job" in result["rejected_rows"][0]["reason"]
+
+
+def test_a_malformed_slug_is_rejected_with_its_row(client, db_session):
+    from app.services import job_import
+
+    rows = job_import.parse_csv(
+        b"title,company,url,slug\n"
+        b"Content Creator,HardLaunch,https://himalayas.app/c/3,Content Creator!\n"
+    )
+    result = job_import.import_rows(db_session, rows)
+
+    assert result["created"] == 0
+    assert result["rejected_rows"][0]["row"] == 2
+
+
+def test_an_import_without_a_slug_still_works(client, db_session):
+    """Jobs without one must behave exactly as they do now."""
+    from app.services import job_import
+
+    rows = job_import.parse_csv(b"title,company,url\nPlain,Elsewhere,https://y.test/9\n")
+    result = job_import.import_rows(db_session, rows)
+
+    assert result["created"] == 1
+    assert db_session.query(Job).filter(Job.title == "Plain").one().slug is None
