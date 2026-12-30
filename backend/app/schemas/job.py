@@ -102,12 +102,20 @@ class FeedItemOut(BaseModel):
         return self.job.source == "internal"
 
 
-def job_out_for(job, viewer=None, unlocked_job_ids=None) -> JobOut:
+def job_out_for(job, viewer=None, unlocked_job_ids=None, *, show_title=False) -> JobOut:
     """The one place a job becomes a payload for a user.
 
     Every route that returns a job to a person goes through here. A second
     path that forgot to redact would not fail any test — it would just
     quietly serve the company name — so there is deliberately only one.
+
+    `show_title` leaves the title readable while still withholding the
+    company and the apply link. It exists for the public landing page, where
+    an advert has already named the role in public: bulleting it there would
+    hide something the campaign itself published, and a page of half-dotted
+    headlines reads as broken rather than as locked. What keeps a listing
+    from being found is the company alongside the title, and that stays
+    hidden. Everywhere else the default holds.
     """
     from app.services import visibility
 
@@ -115,4 +123,7 @@ def job_out_for(job, viewer=None, unlocked_job_ids=None) -> JobOut:
     out = JobOut.model_validate(job)
     if not locked:
         return out
-    return out.model_copy(update={**visibility.redact(job), "locked": True})
+    redacted = visibility.redact(job)
+    if show_title:
+        redacted.pop("title", None)
+    return out.model_copy(update={**redacted, "locked": True})

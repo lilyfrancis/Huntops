@@ -50,6 +50,8 @@ export function JobFeedPage() {
   }, [debouncedSearch, remoteOnly, ignorePreferences]);
 
   const { refreshUser } = useAuth();
+  const cameFor = new URLSearchParams(window.location.search).get("job");
+
   const { data: prefs } = useQuery({ queryKey: ["preferences"], queryFn: preferencesApi.get });
   const { data: feed, isLoading, isFetching } = useQuery({
     queryKey: ["jobs", "feed", { ignorePreferences, remoteOnly, debouncedSearch, page }],
@@ -64,6 +66,15 @@ export function JobFeedPage() {
     /* Keeps the previous list on screen while a new search resolves, instead
        of flashing the empty state between keystrokes. */
     placeholderData: (previous) => previous,
+    /* Sorted here rather than asked of the server: it is one row moving to
+       the front of a page we already have, and it must not change what the
+       feed's filters mean. */
+    select: (rows) =>
+      cameFor
+        ? [...rows].sort(
+            (a, b) => Number(b.job.id === cameFor) - Number(a.job.id === cameFor),
+          )
+        : rows,
   });
 
   const refreshFeed = () => queryClient.invalidateQueries({ queryKey: ["jobs", "feed"] });
@@ -299,6 +310,15 @@ export function JobFeedPage() {
         />
       ) : (
         <>
+          {/* Somebody who clicked one specific role in an advert should see
+              that role, not hunt for it in a feed of a thousand. Sorted to
+              the front rather than rendered separately, so every action on
+              the card keeps working exactly as it does everywhere else. */}
+          {cameFor && feed.some((i) => i.job.id === cameFor) && (
+            <p className="mb-2 text-sm font-medium text-accent">
+              The role you came for is first.
+            </p>
+          )}
           <div className="space-y-3">
             {feed.map((item) => (
               <FeedCard

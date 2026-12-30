@@ -11,6 +11,7 @@ from app.core.config import get_settings, validate_settings_on_startup
 from app.core.limiter import limiter
 from app.routers import (
     admin,
+    showcase,
     applications,
     auth,
     autopilot,
@@ -114,6 +115,7 @@ app.include_router(negotiation.router)
 app.include_router(digest.router)
 app.include_router(autopilot.router)
 app.include_router(whatsapp.router)
+app.include_router(showcase.router)
 app.include_router(admin.router)
 
 

@@ -21,6 +21,7 @@ const LoginPage = lazy(() => import("@/pages/LoginPage").then((m) => ({ default:
 const RegisterPage = lazy(() => import("@/pages/RegisterPage").then((m) => ({ default: m.RegisterPage })));
 const PrivacyPage = lazy(() => import("@/pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage })));
 const TermsPage = lazy(() => import("@/pages/TermsPage").then((m) => ({ default: m.TermsPage })));
+const OpportunitiesPage = lazy(() => import("@/pages/OpportunitiesPage"));
 const NotFoundPage = lazy(() => import("@/pages/NotFoundPage").then((m) => ({ default: m.NotFoundPage })));
 
 const JobFeedPage = lazy(() => import("@/pages/jobseeker/JobFeedPage").then((m) => ({ default: m.JobFeedPage })));
@@ -63,6 +64,9 @@ export function App() {
                 all fetch these before they will trust the product. */}
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms" element={<TermsPage />} />
+            {/* Where paid traffic lands. Read before anyone has an account,
+                so it must stay outside ProtectedRoute. */}
+            <Route path="/opportunities" element={<OpportunitiesPage />} />
 
             <Route element={<ProtectedRoute roles={["job_seeker"]} />}>
               <Route element={<AppShell />}>

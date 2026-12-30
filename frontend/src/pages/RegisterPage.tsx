@@ -136,7 +136,16 @@ export function RegisterPage() {
       // the next account made on this browser to the same ad.
       clearAttribution();
       toast.success("Welcome to JobQuick AI");
-      navigate(homePathForRole(user.role), { replace: true });
+      // Ad traffic arrives at signup carrying the job it came for. Dropping
+      // them on a generic feed after they clicked one specific role is how a
+      // paid click turns into a bounce.
+      const wanted = new URLSearchParams(window.location.search).get("job");
+      navigate(
+        wanted && user.role === "job_seeker"
+          ? `/app?job=${encodeURIComponent(wanted)}`
+          : homePathForRole(user.role),
+        { replace: true },
+      );
     } catch (e) {
       setServerError(e instanceof ApiError ? e.message : "Something went wrong");
       setStep("account");
