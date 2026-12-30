@@ -17,10 +17,12 @@ from app.models.recruiter_contact import RecruiterContact
 from app.models.resume import Resume
 from app.models.site_visit import SiteVisit
 from app.models.user import User
+from app.models.webhook_receipt import WebhookReceipt
 from app.models.user_preference import UserPreference
 
 __all__ = [
     "User",
+    "WebhookReceipt",
     "SiteVisit",
     "UserPreference",
     "Job",

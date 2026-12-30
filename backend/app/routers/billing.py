@@ -11,6 +11,7 @@ from app.core.limiter import limiter
 from app.core.security import get_current_user
 from app.db.base import get_db
 from app.models.user import User
+from app.models.webhook_receipt import WebhookReceipt
 from app.models.enums import SubscriptionTier
 from app.schemas.billing import (
     BillingPortalOut,
@@ -181,6 +182,22 @@ async def paystack_webhook(request: Request, db: Session = Depends(get_db)) -> d
     raw = await request.body()
     signature = request.headers.get("x-paystack-signature", "")
 
+    # Recorded first, so a delivery that is rejected or ignored still leaves
+    # a trace. "Did Paystack ever call us?" has twice been unanswerable
+    # while somebody's money was missing, because a parked domain returns
+    # 200 and Paystack never retries — which from here looks exactly like a
+    # webhook that was never sent.
+    receipt = WebhookReceipt(event="unparseable")
+    try:
+        peek = json.loads(raw)
+        receipt.event = str(peek.get("event") or "unknown")[:60]
+        reference = ((peek.get("data") or {}) if isinstance(peek, dict) else {}).get("reference")
+        receipt.reference = str(reference)[:120] if reference else None
+    except Exception:
+        pass
+    db.add(receipt)
+    db.commit()
+
     if not settings.PAYSTACK_SECRET_KEY:
         # Without the key nothing can be verified, so nothing may be trusted.
         # Refusing loudly beats silently granting tiers to anyone who can POST.
@@ -191,14 +208,29 @@ async def paystack_webhook(request: Request, db: Session = Depends(get_db)) -> d
     # compare_digest, not ==: a short-circuiting comparison leaks how much of a
     # forged signature was correct, one byte at a time.
     if not hmac.compare_digest(expected, signature):
+        receipt.note = "signature did not match — wrong secret key, or not from Paystack"
+        db.commit()
         raise HTTPException(status_code=400, detail="Invalid webhook signature")
+
+    receipt.signature_ok = True
+    db.commit()
 
     try:
         event = json.loads(raw)
     except ValueError:
         raise HTTPException(status_code=400, detail="Malformed webhook payload")
 
-    billing_service.process_webhook_event(db, event)
+    # Whether the event changed anything, and why not when it did not. An
+    # event we do not handle is normal; an event we handle that granted
+    # nothing is the shape of a bug worth finding.
+    try:
+        billing_service.process_webhook_event(db, event)
+    except Exception:
+        receipt.note = "handler raised — see the logs for this reference"
+        db.commit()
+        raise
+    receipt.handled = True
+    db.commit()
     return {"received": True}
 
 
