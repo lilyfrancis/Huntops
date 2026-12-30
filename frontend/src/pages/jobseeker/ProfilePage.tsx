@@ -87,6 +87,27 @@ export function ProfilePage() {
         : "Payment received — your plan will activate in a moment",
     );
 
+    // Claim it rather than waiting to be told. Paystack sends the buyer
+    // back with their reference, and asking Paystack directly does not
+    // depend on a webhook URL in a dashboard being right — one left
+    // pointing at an old domain is delivered to whatever answers there,
+    // returns 200, and is never retried, which has taken real money from
+    // two people on this account without the server ever hearing about it.
+    const reference = searchParams.get("reference") ?? searchParams.get("trxref");
+    if (reference) {
+      billingApi
+        .claim(reference)
+        .then((r) => {
+          refreshUser();
+          queryClient.invalidateQueries({ queryKey: ["billing", "status"] });
+          if (r.granted > 0) toast.success(`${r.granted} credits added.`);
+        })
+        .catch(() => {
+          // Not an error the buyer should see: the webhook may still
+          // deliver, and the polling below is already watching for it.
+        });
+    }
+
     // Spread out rather than evenly spaced: most payments confirm in the
     // first few seconds, and the later looks are there for a transfer that
     // takes its time, without polling the API for a minute to find out.

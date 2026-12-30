@@ -2,6 +2,12 @@ import { api } from "../api-client";
 import type { CreditCosts, CreditPack, Plan, SubscriptionStatus, SubscriptionTier } from "../types";
 
 export const billingApi = {
+  /** Grant a payment the buyer has come back from, without waiting for the
+   *  webhook. Paystack's own record is the authority. */
+  claim: (reference: string) =>
+    api.post<{ granted: number; credits: number; tier: string }>("/api/billing/claim", {
+      reference,
+    }),
   creditPacks: () => api.get<CreditPack[]>("/api/billing/credit-packs"),
   buyCredits: (pack: string) =>
     api.post<{ checkout_url: string }>("/api/billing/buy-credits", { pack }),

@@ -111,3 +111,91 @@ def test_a_reference_that_arrived_shows_what_it_did(client, db_session, capsys):
     out = capsys.readouterr().out
     assert "charge.success" in out
     assert "Nothing was granted" in out  # no metadata, so no credits — correctly
+
+
+# ---------- claiming a payment the webhook never brought ----------
+
+def test_the_buyer_can_claim_their_own_payment(client, db_session, monkeypatch):
+    """The webhook is a single point of failure outside our control."""
+    from app.services import billing
+    from tests.conftest import auth_headers, register_user
+
+    buyer = register_user(client, email="claimer@realmail.co")
+    monkeypatch.setattr(billing.paystack, "verify_transaction", lambda ref: {
+        "data": {
+            "status": "success", "reference": ref,
+            "customer": {"email": "claimer@realmail.co"},
+            "metadata": {"credits": 20, "pack": "taste"},
+        }
+    })
+
+    body = client.post(
+        "/api/billing/claim", json={"reference": "T-paid"},
+        headers=auth_headers(buyer["access_token"]),
+    ).json()
+
+    assert body["granted"] == 20
+
+
+def test_claiming_twice_grants_once(client, db_session, monkeypatch):
+    """A payment claimed here and delivered by webhook an hour later must
+    not be paid out twice."""
+    from app.services import billing
+    from tests.conftest import auth_headers, register_user
+
+    buyer = register_user(client, email="twice@realmail.co")
+    monkeypatch.setattr(billing.paystack, "verify_transaction", lambda ref: {
+        "data": {
+            "status": "success", "reference": ref,
+            "customer": {"email": "twice@realmail.co"},
+            "metadata": {"credits": 20, "pack": "taste"},
+        }
+    })
+    headers = auth_headers(buyer["access_token"])
+
+    client.post("/api/billing/claim", json={"reference": "T-dup"}, headers=headers)
+    second = client.post("/api/billing/claim", json={"reference": "T-dup"}, headers=headers).json()
+
+    assert second["granted"] == 0
+
+
+def test_nobody_can_claim_somebody_else_payment(client, db_session, monkeypatch):
+    """Otherwise anyone with a reference could take another person's
+    credits."""
+    from app.services import billing
+    from tests.conftest import auth_headers, register_user
+
+    register_user(client, email="payer@realmail.co")
+    thief = register_user(client, email="thief@realmail.co")
+    monkeypatch.setattr(billing.paystack, "verify_transaction", lambda ref: {
+        "data": {
+            "status": "success", "reference": ref,
+            "customer": {"email": "payer@realmail.co"},
+            "metadata": {"credits": 20, "pack": "taste"},
+        }
+    })
+
+    resp = client.post(
+        "/api/billing/claim", json={"reference": "T-theirs"},
+        headers=auth_headers(thief["access_token"]),
+    )
+
+    assert resp.status_code == 402
+    assert "another account" in resp.json()["detail"]
+
+
+def test_an_abandoned_checkout_grants_nothing(client, db_session, monkeypatch):
+    from app.services import billing
+    from tests.conftest import auth_headers, register_user
+
+    buyer = register_user(client, email="abandoned@realmail.co")
+    monkeypatch.setattr(billing.paystack, "verify_transaction", lambda ref: {
+        "data": {"status": "abandoned", "reference": ref}
+    })
+
+    resp = client.post(
+        "/api/billing/claim", json={"reference": "T-gone"},
+        headers=auth_headers(buyer["access_token"]),
+    )
+
+    assert resp.status_code == 402

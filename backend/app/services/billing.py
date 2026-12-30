@@ -476,3 +476,54 @@ def process_webhook_event(db: Session, event: dict) -> None:
         handler(db, event.get("data") or {})
     else:
         logger.info("Unhandled Paystack event: %s", event.get("event"))
+
+
+class NotPaid(Exception):
+    """Paystack says this reference was not a completed payment."""
+
+
+def claim_payment(db: Session, user: User, reference: str) -> dict:
+    """Ask Paystack what happened to a payment, and grant it if it was paid.
+
+    The webhook is how this is meant to work, and it is a single point of
+    failure outside our control: a webhook URL left pointing at an old
+    domain is delivered to whatever answers there, which returns 200, so
+    Paystack records it as successful and never retries. That has now taken
+    real money from two people on this account without the server ever
+    hearing about it.
+
+    So the buyer coming back from checkout also claims their own payment.
+    Paystack's own transaction record is the authority — not the browser,
+    which is why the reference is verified against their API rather than
+    believed. Idempotent through exactly the same ledger check the webhook
+    uses, so a payment claimed here and then delivered by webhook an hour
+    later is granted once.
+    """
+    reference = (reference or "").strip()
+    if not reference:
+        raise NotPaid("No payment reference.")
+
+    record = paystack.verify_transaction(reference)
+    data = record.get("data") or {}
+    if (data.get("status") or "").lower() != "success":
+        raise NotPaid("Paystack has not recorded this payment as successful.")
+
+    # Whose payment it is, from Paystack's record rather than the request:
+    # otherwise anybody with a reference could claim somebody else's.
+    paid_by = ((data.get("customer") or {}).get("email") or "").strip().lower()
+    metadata = data.get("metadata") or {}
+    claimed_user_id = str(metadata.get("user_id") or "") if isinstance(metadata, dict) else ""
+    if paid_by and paid_by != (user.email or "").lower() and claimed_user_id != str(user.id):
+        logger.warning(
+            "User %s tried to claim payment %s belonging to %s", user.id, reference, paid_by
+        )
+        raise NotPaid("That payment belongs to another account.")
+
+    before = user.ai_credits
+    process_webhook_event(db, {"event": "charge.success", "data": data})
+    db.refresh(user)
+    return {
+        "granted": user.ai_credits - before,
+        "credits": user.ai_credits,
+        "tier": user.subscription_tier.value,
+    }

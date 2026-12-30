@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
@@ -168,6 +169,37 @@ def cancel_subscription(
     except PaystackError as e:
         logger.error("Paystack cancel failed for user=%s: %s", current_user.id, e)
         raise HTTPException(status_code=502, detail="Payment provider is unavailable — please try again shortly")
+
+
+class ClaimIn(BaseModel):
+    reference: str = Field(min_length=3, max_length=120)
+
+
+@router.post("/claim")
+@limiter.limit("20/hour")
+def claim_payment(
+    request: Request,
+    payload: ClaimIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Grant a payment the buyer has come back from, without waiting.
+
+    Paystack's own record is the authority, so this asks them rather than
+    believing the browser. Idempotent with the webhook: both go through the
+    same ledger check, so a payment claimed here and delivered an hour
+    later is granted once.
+    """
+    try:
+        return billing_service.claim_payment(db, current_user, payload.reference)
+    except billing_service.NotPaid as e:
+        raise HTTPException(status_code=402, detail=str(e))
+    except PaystackError as e:
+        logger.error("Could not verify %s: %s", payload.reference, e)
+        raise HTTPException(
+            status_code=502,
+            detail="We could not reach the payment provider. Your payment is safe — try again shortly.",
+        )
 
 
 @router.post("/webhook", status_code=200)
