@@ -26,6 +26,7 @@ const NotFoundPage = lazy(() => import("@/pages/NotFoundPage").then((m) => ({ de
 
 const JobFeedPage = lazy(() => import("@/pages/jobseeker/JobFeedPage").then((m) => ({ default: m.JobFeedPage })));
 const MatchesPage = lazy(() => import("@/pages/jobseeker/MatchesPage").then((m) => ({ default: m.MatchesPage })));
+const YourJobsPage = lazy(() => import("@/pages/jobseeker/YourJobsPage"));
 const AutopilotPage = lazy(() => import("@/pages/jobseeker/AutopilotPage").then((m) => ({ default: m.AutopilotPage })));
 const MomentumPage = lazy(() => import("@/pages/jobseeker/MomentumPage").then((m) => ({ default: m.MomentumPage })));
 const ResumePage = lazy(() => import("@/pages/jobseeker/ResumePage").then((m) => ({ default: m.ResumePage })));
@@ -72,6 +73,7 @@ export function App() {
               <Route element={<AppShell />}>
                 <Route path="/app" element={<JobFeedPage />} />
                 <Route path="/app/matches" element={<MatchesPage />} />
+                <Route path="/app/your-jobs" element={<YourJobsPage />} />
                 <Route path="/app/autopilot" element={<AutopilotPage />} />
                 <Route path="/app/momentum" element={<MomentumPage />} />
                 <Route path="/app/resume" element={<ResumePage />} />

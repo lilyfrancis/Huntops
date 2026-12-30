@@ -16,6 +16,7 @@ import { TagInput } from "@/components/ui/tag-input";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/lib/api-client";
 import { ApiError } from "@/lib/api-client";
+import { wanted as landingWanted } from "@/lib/landing-journey";
 import { clearAttribution, readAttribution } from "@/lib/attribution";
 import { trackRegistration } from "@/lib/analytics";
 import { homePathForRole } from "@/lib/routes";
@@ -139,6 +140,15 @@ export function RegisterPage() {
       // Ad traffic arrives at signup carrying the job it came for. Dropping
       // them on a generic feed after they clicked one specific role is how a
       // paid click turns into a bounce.
+      // Someone who arrived from the remote-jobs page picked specific
+      // roles before they had an account. They go to those, not to a feed
+      // of matches we have nothing yet to match on.
+      const picked = landingWanted();
+      if (picked && user.role === "job_seeker") {
+        navigate("/app/your-jobs", { replace: true });
+        return;
+      }
+
       const wanted = new URLSearchParams(window.location.search).get("job");
       navigate(
         wanted && user.role === "job_seeker"

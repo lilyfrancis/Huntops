@@ -1,5 +1,7 @@
+import re
 import uuid
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import Session
@@ -17,8 +19,8 @@ from app.models.enums import ConciergeStatus, JobStatus, OutreachStatus, Subscri
 from app.models.ingestion_run import IngestionRun
 from app.models.job import Job
 from app.models.outreach import Outreach
+from app.schemas.job import JobOut, JobRejectRequest, job_out_for
 from app.models.user import User
-from app.schemas.job import JobOut, JobRejectRequest
 from app.schemas.application import (
     ApplicationOut,
     ApplicationStatusAdminUpdate,
@@ -224,6 +226,50 @@ def suspend_user(user_id: uuid.UUID, db: Session = Depends(get_db)) -> User:
 @router.get("/jobs/pending", response_model=list[JobOut])
 def list_pending_jobs(db: Session = Depends(get_db)) -> list[Job]:
     return db.query(Job).filter(Job.status == JobStatus.pending).order_by(desc(Job.created_at)).all()
+
+
+class JobSlugIn(BaseModel):
+    """The name the landing page knows this job by, or nothing."""
+
+    slug: str | None = Field(default=None, max_length=80)
+
+
+@router.put("/jobs/{job_id}/slug", response_model=JobOut)
+def set_job_slug(
+    job_id: uuid.UUID,
+    payload: JobSlugIn,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> JobOut:
+    """Point an advertised name at this job, or take the name away.
+
+    Set by hand rather than derived from the title, because the advert is
+    written before the listing is imported and a slug generated from a
+    title would change when somebody fixed a typo in it, detaching every ad
+    pointing at it.
+    """
+    job = db.get(Job, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    slug = (payload.slug or "").strip().lower() or None
+    if slug and not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,79}", slug):
+        raise HTTPException(
+            status_code=400,
+            detail="A slug is lowercase letters, numbers and hyphens, as written on the landing page.",
+        )
+    if slug:
+        taken = db.query(Job).filter(Job.slug == slug, Job.id != job_id).first()
+        if taken:
+            raise HTTPException(
+                status_code=409,
+                detail=f"'{slug}' already points at {taken.title}. One advertised name, one job.",
+            )
+
+    job.slug = slug
+    db.commit()
+    db.refresh(job)
+    return job_out_for(job, current_user, {job.id})
 
 
 @router.put("/jobs/{job_id}/approve", response_model=JobOut)

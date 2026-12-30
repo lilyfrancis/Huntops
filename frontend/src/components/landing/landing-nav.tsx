@@ -9,6 +9,10 @@ const LINKS = [
   { href: "#how", label: "How it works" },
   { href: "#features", label: "Features" },
   { href: "#pricing", label: "Pricing" },
+  // A plain link, not a router one: that page is a static file served by
+  // nginx, and a router link would try to resolve it as a React route and
+  // land on the catch-all instead.
+  { href: "/remote-jobs.html", label: "Remote jobs" },
 ];
 
 export function LandingNav() {

@@ -18,6 +18,7 @@ difference nobody remembers a month later.
 """
 
 import csv
+import re
 import io
 import logging
 
@@ -75,6 +76,8 @@ def parse_csv(raw: bytes) -> list[dict]:
             key = "company"
         elif key in ("link", "job_url", "apply_url"):
             key = "url"
+        elif key in ("landing_slug", "advertised_as"):
+            key = "slug"
         elif key in ("salary_range", "pay"):
             key = "salary"
         mapping[name] = key
@@ -142,6 +145,23 @@ def import_rows(db: Session, rows: list[dict], *, default_market: str | None = N
         # bridge; the column, or the form's default, is the fallback.
         # The lane column was documented and then ignored, so an import that
         # named its own job family silently got the guess instead.
+        # The name the landing page knows this job by, imported with it
+        # rather than set by hand afterwards: an advert and its listing
+        # arriving in one file is one chance to get them matched, not two.
+        slug = (row.get("slug") or "").strip().lower() or None
+        if slug:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,79}", slug):
+                rejected.append({"row": index, "reason": f"not a usable slug: {slug[:40]}"})
+                continue
+            taken = db.query(Job.id).filter(Job.slug == slug).first()
+            if taken:
+                rejected.append({
+                    "row": index,
+                    "reason": f"'{slug}' already points at another job",
+                })
+                continue
+            normalized["slug"] = slug
+
         lane = (row.get("lane") or "").strip().lower()
         if lane:
             try:
