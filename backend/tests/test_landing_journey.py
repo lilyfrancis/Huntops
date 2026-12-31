@@ -409,7 +409,7 @@ def test_every_advertised_job_has_a_listing_to_point_at():
     assert block, "the landing page's JOBS list moved or was renamed"
     advertised = set(re.findall(r"\{id:'([a-z0-9-]+)'", block.group(1)))
 
-    with (root / "landing-jobs.csv").open() as f:
+    with (root / "backend/data/landing-jobs.csv").open() as f:
         importable = {row["slug"] for row in csv.DictReader(f)}
 
     missing = advertised - importable

@@ -276,3 +276,23 @@ def test_the_check_is_quiet_when_everything_is_there(db_session, tmp_path, capsy
 
     assert _run_check(csv_file) == 0
     assert "Every advertised listing is here" in capsys.readouterr().out
+
+
+def test_a_bare_name_finds_the_file_that_ships_with_the_application(db_session, capsys):
+    """The container holds no copy of the repository, so a path that works
+    on the host is simply absent inside it. Every attempt at this import
+    ended in a traceback about a file the person could see in front of
+    them."""
+    import sys
+
+    from app.scripts import import_jobs
+
+    argv = sys.argv
+    sys.argv = ["import_jobs", "landing-jobs.csv", "--check"]
+    try:
+        import_jobs.main()  # must not raise FileNotFoundError
+    finally:
+        sys.argv = argv
+
+    out = capsys.readouterr().out
+    assert "listing(s) are here" in out, out

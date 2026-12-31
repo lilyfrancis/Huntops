@@ -67,7 +67,16 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Report what would happen and stop.")
     args = parser.parse_args()
 
-    raw = Path(args.path).read_bytes()
+    path = Path(args.path)
+    if not path.exists():
+        # A bare name means the file that ships with the application. The
+        # container has no copy of the repository, so a path that works on
+        # the host is simply absent inside it, which is how every attempt
+        # at this ended in a traceback about a file sitting right there.
+        shipped = Path(__file__).resolve().parents[2] / "data" / path.name
+        if shipped.exists():
+            path = shipped
+    raw = path.read_bytes()
     try:
         rows = job_import.parse_csv(raw)
     except job_import.ImportError_ as e:
