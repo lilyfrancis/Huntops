@@ -12,6 +12,7 @@ import pytest
 
 from app.models.enums import ExperienceLevel, JobStatus, JobType
 from app.models.job import Job
+from app.services.apply_links import is_about_applying_not_an_application  # noqa: F401
 from app.services.apply_links import from_feed, from_page
 
 AGGREGATOR = "https://www.arbeitnow.com/jobs/companies/acme/engineer"
@@ -226,3 +227,54 @@ def test_own_host_is_recognised_for_following():
 
     assert is_own_host("https://www.arbeitnow.com/jobs/x/apply", "www.arbeitnow.com")
     assert not is_own_host("https://boards.greenhouse.io/acme/9", "www.arbeitnow.com")
+
+
+# ---------- a link that is not an application ----------
+
+def test_a_template_advert_is_not_an_apply_link():
+    """Fifteen unrelated jobs resolved to one Kanban template page, because
+    "job-application" is in its path. A wrong link is worse than none: it
+    takes somebody's application somewhere nothing is listening."""
+    page = '<a href="https://hitet.com/templates/job-application-kanban">Job application template</a>'
+
+    assert from_page(page, "https://jobicy.com/jobs/1") is None
+
+
+def test_pages_about_applying_are_all_refused():
+    for path in ("/templates/job-application", "/blog/how-to-apply", "/resources/apply-tips",
+                 "/guides/application", "/pricing", "/login"):
+        assert is_about_applying_not_an_application(f"https://x.test{path}"), path
+
+
+def test_a_real_application_still_wins():
+    """The refusal must not be so broad that it eats the thing we want.
+    Greenhouse and Lever URLs carry "jobs" and "apply" in their paths."""
+    for url in ("https://job-boards.greenhouse.io/acme/jobs/4001",
+                "https://jobs.lever.co/acme/123/apply",
+                "https://jobs.ashbyhq.com/acme/abc-123/application"):
+        assert not is_about_applying_not_an_application(url), url
+
+
+def test_a_shared_link_is_rejected_at_the_point_of_saving(db_session):
+    """The pattern list only knows the adverts we have already met. A link
+    several unrelated jobs resolve to is the general shape of the fault."""
+    from app.models.enums import ExperienceLevel, JobStatus, JobType
+    from app.models.job import Job
+    from app.scripts.resolve_apply_links import SHARED_IS_WRONG, _shared_with_others
+
+    shared = "https://somewhere.test/a-page-on-every-listing"
+    jobs = []
+    for n in range(4):
+        job = Job(
+            title=f"Role {n}", company_name=f"Co {n}", source="test",
+            description="x", location="Remote",
+            source_url=f"https://agg.test/jobs/{n}", status=JobStatus.active,
+            job_type=JobType.full_time, experience_level=ExperienceLevel.mid,
+            apply_url=shared,
+        )
+        db_session.add(job)
+        jobs.append(job)
+    db_session.commit()
+
+    assert _shared_with_others(db_session, shared, jobs[0].id) >= SHARED_IS_WRONG
+    assert _shared_with_others(db_session, "https://unique.test/x", jobs[0].id) == 0

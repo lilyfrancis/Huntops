@@ -54,6 +54,16 @@ _APPLY_ENDPOINT = re.compile(r"/(apply|redirect|out|go|track|click|l)(/|\?|$)", 
 _APPLY_WORDS = re.compile(r"\b(apply|application|submit|careers?)\b", re.I)
 _CAREERS_PATH = re.compile(r"/(careers?|jobs?|vacanc|opening|apply|positions?)\b", re.I)
 
+# Pages that talk *about* applying rather than being an application. A
+# footer advert for a "job-application-kanban" template scored as high as a
+# Greenhouse form, because the word is right there in the path, and fifteen
+# unrelated jobs resolved to the same template page.
+_NOT_AN_APPLICATION = re.compile(
+    r"/(templates?|blog|pricing|resources?|guides?|examples?|articles?|"
+    r"pages?|tools?|features?|about|login|signup|register|pricing)(/|$)",
+    re.I,
+)
+
 
 def from_feed(raw: dict) -> str | None:
     """The apply link a feed record already carries, if it carries one.
@@ -72,12 +82,22 @@ def is_own_host(url: str, page_host: str) -> bool:
     return bool(host) and (host == page_host or host.endswith("." + page_host))
 
 
+def is_about_applying_not_an_application(url: str) -> bool:
+    """A page about applying is not a place to apply."""
+    try:
+        return bool(_NOT_AN_APPLICATION.search(urlparse(url).path or ""))
+    except ValueError:
+        return False
+
+
 def _usable(url: str, page_host: str) -> bool:
     if not url.startswith(("http://", "https://")):
         return False
     if not _host(url):
         return False
     if any(bad in url.lower() for bad in NEVER):
+        return False
+    if is_about_applying_not_an_application(url):
         return False
     if is_own_host(url, page_host):
         # Only an apply endpoint, which redirects off the site. Anything
