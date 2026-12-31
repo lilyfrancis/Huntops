@@ -23,9 +23,46 @@ from app.db.base import SessionLocal
 from app.services import job_import
 
 
+def _check(db, rows) -> int:
+    """Which of the file's listings are already here, and which are not.
+
+    An advert points at a slug. If the listing behind it was never
+    imported, the person who clicks is told the role has closed — which is
+    a lie, and an expensive one when the click was paid for.
+    """
+    from app.models.job import Job
+
+    wanted = {(r.get("slug") or "").strip(): (r.get("title") or "?") for r in rows}
+    wanted.pop("", None)
+    if not wanted:
+        print("The file names no slugs, so there is nothing an advert could point at.")
+        return 1
+
+    here = {
+        slug for (slug,) in db.query(Job.slug).filter(Job.slug.in_(wanted)).all()
+    }
+    missing = {s: t for s, t in wanted.items() if s not in here}
+
+    print(f"\n{len(here)} of {len(wanted)} listing(s) are here\n" + "-" * 64)
+    for slug, title in sorted(wanted.items()):
+        mark = "here   " if slug in here else "MISSING"
+        print(f"  {mark}  {slug:<28} {title[:30]}")
+
+    if missing:
+        print(f"\n{len(missing)} would show as closed to anyone who clicked the advert.")
+        print("Run this again without --check to import them.")
+        return 1
+    print("\nEvery advertised listing is here.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Import job listings from a CSV.")
     parser.add_argument("path", help="Path to the CSV file.")
+    parser.add_argument(
+        "--check", action="store_true",
+        help="Report which of the file's listings are already here, import nothing.",
+    )
     parser.add_argument("--market", default=None, help="Market for rows that do not name one.")
     parser.add_argument("--dry-run", action="store_true", help="Report what would happen and stop.")
     args = parser.parse_args()
@@ -44,6 +81,8 @@ def main() -> int:
 
     db = SessionLocal()
     try:
+        if args.check:
+            return _check(db, rows)
         summary = job_import.import_rows(db, rows, default_market=args.market)
     finally:
         db.close()

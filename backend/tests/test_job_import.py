@@ -203,3 +203,76 @@ def test_a_dry_run_from_the_command_line_writes_nothing(db_session, tmp_path, ca
 
     assert "Nothing was written" in capsys.readouterr().out
     assert db_session.query(Job).filter(Job.source == "import").count() == 0
+
+
+# ---------- is what the advert points at actually here ----------
+
+def _run_check(path):
+    import sys
+
+    from app.scripts import import_jobs
+
+    argv = sys.argv
+    sys.argv = ["import_jobs", str(path), "--check"]
+    try:
+        return import_jobs.main()
+    finally:
+        sys.argv = argv
+
+
+def test_the_check_names_the_listings_that_are_missing(db_session, tmp_path, capsys):
+    """An advert points at a slug. If the listing was never imported, the
+    person who clicks is told the role has closed — a lie, and an expensive
+    one when the click was paid for."""
+    csv_file = tmp_path / "jobs.csv"
+    csv_file.write_text(
+        "title,company,url,location,slug,remote\n"
+        "Here Already,Acme,https://acme.test/1,Remote,here-already,yes\n"
+        "Never Imported,Beta,https://beta.test/2,Remote,never-imported,yes\n"
+    )
+    import sys
+
+    from app.scripts import import_jobs
+
+    argv = sys.argv
+    sys.argv = ["import_jobs", str(csv_file)]
+    try:
+        import_jobs.main()
+    finally:
+        sys.argv = argv
+
+    # Now one of them disappears, as if the import had been half-run.
+    from app.models.job import Job
+
+    db_session.query(Job).filter(Job.slug == "never-imported").delete()
+    db_session.commit()
+
+    exit_code = _run_check(csv_file)
+
+    out = capsys.readouterr().out
+    assert "MISSING  never-imported" in out
+    assert "here     here-already" in out
+    assert "would show as closed" in out
+    assert exit_code == 1, "a missing listing has to fail, so a script can act on it"
+
+
+def test_the_check_is_quiet_when_everything_is_there(db_session, tmp_path, capsys):
+    csv_file = tmp_path / "jobs.csv"
+    csv_file.write_text(
+        "title,company,url,location,slug,remote\n"
+        "All Good,Acme,https://acme.test/9,Remote,all-good,yes\n"
+    )
+    import sys
+
+    from app.scripts import import_jobs
+
+    argv = sys.argv
+    sys.argv = ["import_jobs", str(csv_file)]
+    try:
+        import_jobs.main()
+    finally:
+        sys.argv = argv
+    capsys.readouterr()
+
+    assert _run_check(csv_file) == 0
+    assert "Every advertised listing is here" in capsys.readouterr().out
